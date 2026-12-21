@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import ThemeToggle from '../components/ThemeToggle';
 
 export default function Login() {
     const navigate = useNavigate();
@@ -21,20 +22,36 @@ export default function Login() {
         }
     };
 
-    return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-            <div className="max-w-md w-full bg-white p-8 rounded-2xl shadow-sm border border-slate-200">
-                <h1 className="text-2xl font-bold text-slate-900">Welcome back</h1>
-                <p className="text-sm text-slate-500 mt-1">Sign in to Utkal Campus</p>
+    const inputClass =
+        'w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm';
 
-                {error && <div className="mt-4 p-3 text-sm bg-red-50 text-red-700 rounded-lg">{error}</div>}
+    return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 transition-colors">
+            <div className="max-w-md w-full bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2">
+                    <div>
+                        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                            Welcome back
+                        </h1>
+                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                            Sign in to Utkal Campus
+                        </p>
+                    </div>
+                    <ThemeToggle />
+                </div>
+
+                {error && (
+                    <div className="mt-4 p-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
+                        {error}
+                    </div>
+                )}
 
                 <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                     <input
                         type="email"
                         placeholder="University Email"
                         required
-                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm"
+                        className={inputClass}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                     />
@@ -42,7 +59,7 @@ export default function Login() {
                         type="password"
                         placeholder="Password"
                         required
-                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm"
+                        className={inputClass}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                     />
@@ -54,9 +71,11 @@ export default function Login() {
                     </button>
                 </form>
 
-                <p className="mt-5 text-center text-sm text-slate-600">
+                <p className="mt-5 text-center text-sm text-slate-600 dark:text-slate-400">
                     New to Utkal Campus?{' '}
-                    <Link to="/register" className="text-indigo-600 font-medium hover:underline">Register</Link>
+                    <Link to="/register" className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline">
+                        Register
+                    </Link>
                 </p>
             </div>
         </div>

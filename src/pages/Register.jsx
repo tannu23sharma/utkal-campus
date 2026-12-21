@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import ThemeToggle from '../components/ThemeToggle';
 
 export default function Register() {
     const navigate = useNavigate();
@@ -29,20 +30,36 @@ export default function Register() {
         }
     };
 
-    return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-            <div className="max-w-md w-full bg-white p-8 rounded-2xl shadow-sm border border-slate-200">
-                <h1 className="text-2xl font-bold text-slate-900">Join Utkal Campus</h1>
-                <p className="text-sm text-slate-500 mt-1">Vani Vihar student network & academic hub</p>
+    const inputClass =
+        'w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm';
 
-                {error && <div className="mt-4 p-3 text-sm bg-red-50 text-red-700 rounded-lg">{error}</div>}
+    return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 transition-colors">
+            <div className="max-w-md w-full bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2">
+                    <div>
+                        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                            Join Utkal Campus
+                        </h1>
+                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                            Vani Vihar student network &amp; academic hub
+                        </p>
+                    </div>
+                    <ThemeToggle />
+                </div>
+
+                {error && (
+                    <div className="mt-4 p-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
+                        {error}
+                    </div>
+                )}
 
                 <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                     <input
                         type="text"
                         placeholder="Full Name"
                         required
-                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm"
+                        className={inputClass}
                         value={form.fullName}
                         onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                     />
@@ -50,7 +67,7 @@ export default function Register() {
                         type="email"
                         placeholder="University Email"
                         required
-                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm"
+                        className={inputClass}
                         value={form.email}
                         onChange={(e) => setForm({ ...form, email: e.target.value })}
                     />
@@ -59,13 +76,13 @@ export default function Register() {
                         placeholder="Password (min 8 characters)"
                         required
                         minLength={8}
-                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm"
+                        className={inputClass}
                         value={form.password}
                         onChange={(e) => setForm({ ...form, password: e.target.value })}
                     />
                     <div className="grid grid-cols-2 gap-3">
                         <select
-                            className="px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white"
+                            className={inputClass}
                             value={form.department}
                             onChange={(e) => setForm({ ...form, department: e.target.value })}
                         >
@@ -76,7 +93,7 @@ export default function Register() {
                             <option>Physics</option>
                         </select>
                         <select
-                            className="px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white"
+                            className={inputClass}
                             value={form.semester}
                             onChange={(e) => setForm({ ...form, semester: e.target.value })}
                         >
@@ -93,9 +110,11 @@ export default function Register() {
                     </button>
                 </form>
 
-                <p className="mt-5 text-center text-sm text-slate-600">
+                <p className="mt-5 text-center text-sm text-slate-600 dark:text-slate-400">
                     Already registered?{' '}
-                    <Link to="/login" className="text-indigo-600 font-medium hover:underline">Log in</Link>
+                    <Link to="/login" className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline">
+                        Log in
+                    </Link>
                 </p>
             </div>
         </div>
