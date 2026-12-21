@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import api from '../api/axios';
 import ResourceCard from './ResourceCard';
-
-const DEPARTMENTS = ['Computer Science', 'MCA', 'IMBA', 'Commerce', 'Physics'];
+import DepartmentSelect from './DepartmentSelect';
+import { SEMESTERS } from '../constants/departments';
 
 export default function ResourcesVault() {
     const [resources, setResources] = useState([]);
@@ -19,7 +19,7 @@ export default function ResourcesVault() {
     const [showUpload, setShowUpload] = useState(false);
     const [title, setTitle] = useState('');
     const [type, setType] = useState('PYQ');
-    const [department, setDepartment] = useState('Computer Science');
+    const [department, setDepartment] = useState('Computer Science & Applications');
     const [semester, setSemester] = useState(1);
     const [subjectName, setSubjectName] = useState('');
     const [academicYear, setAcademicYear] = useState('');
@@ -122,10 +122,12 @@ export default function ResourcesVault() {
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
-                    <select value={filterDept} onChange={(e) => setFilterDept(e.target.value)} className={`${inputClass} py-1.5 text-xs`}>
-                        <option value="">All Departments</option>
-                        {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-                    </select>
+                    <DepartmentSelect
+                        value={filterDept}
+                        onChange={(e) => setFilterDept(e.target.value)}
+                        includeAllOption
+                        className={`${inputClass} py-1.5 text-xs`}
+                    />
                     <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={`${inputClass} py-1.5 text-xs`}>
                         <option value="">All Types</option>
                         <option value="PYQ">PYQs</option>
@@ -134,7 +136,7 @@ export default function ResourcesVault() {
                     </select>
                     <select value={filterSem} onChange={(e) => setFilterSem(e.target.value)} className={`${inputClass} py-1.5 text-xs`}>
                         <option value="">All Semesters</option>
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => <option key={s} value={s}>Semester {s}</option>)}
+                        {SEMESTERS.map((s) => <option key={s} value={s}>Semester {s}</option>)}
                     </select>
                 </div>
             </div>
@@ -170,11 +172,13 @@ export default function ResourcesVault() {
                             <option value="NOTES">Notes</option>
                             <option value="SYLLABUS">Syllabus</option>
                         </select>
-                        <select value={department} onChange={(e) => setDepartment(e.target.value)} className={inputClass}>
-                            {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-                        </select>
+                        <DepartmentSelect
+                            value={department}
+                            onChange={(e) => setDepartment(e.target.value)}
+                            className={inputClass}
+                        />
                         <select value={semester} onChange={(e) => setSemester(Number(e.target.value))} className={inputClass}>
-                            {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => <option key={s} value={s}>Sem {s}</option>)}
+                            {SEMESTERS.map((s) => <option key={s} value={s}>Sem {s}</option>)}
                         </select>
                         <input
                             type="text"

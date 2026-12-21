@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import api from '../api/axios';
 import ThemeToggle from '../components/ThemeToggle';
+import DepartmentSelect from '../components/DepartmentSelect';
 
 export default function Register() {
     const navigate = useNavigate();
@@ -9,7 +11,7 @@ export default function Register() {
         fullName: '',
         email: '',
         password: '',
-        department: 'Computer Science',
+        department: 'Computer Science & Applications',
         semester: 1,
     });
     const [error, setError] = useState('');
@@ -27,6 +29,21 @@ export default function Register() {
             navigate('/');
         } catch (err) {
             setError(err.response?.data?.error || 'Registration failed. Check all fields.');
+        }
+    };
+
+    const handleGoogleSuccess = async (credentialResponse) => {
+        setError('');
+        try {
+            const { data } = await api.post('/auth/google', {
+                credential: credentialResponse.credential,
+                mode: 'REGISTER',
+            });
+            localStorage.setItem('token', data.token);
+            localStorage.setItem('user', JSON.stringify(data));
+            navigate('/');
+        } catch (err) {
+            setError(err.response?.data?.error || 'Google sign-up failed');
         }
     };
 
@@ -81,23 +98,17 @@ export default function Register() {
                         onChange={(e) => setForm({ ...form, password: e.target.value })}
                     />
                     <div className="grid grid-cols-2 gap-3">
-                        <select
-                            className={inputClass}
+                        <DepartmentSelect
                             value={form.department}
                             onChange={(e) => setForm({ ...form, department: e.target.value })}
-                        >
-                            <option>Computer Science</option>
-                            <option>MCA</option>
-                            <option>IMBA</option>
-                            <option>Commerce</option>
-                            <option>Physics</option>
-                        </select>
+                            className={inputClass}
+                        />
                         <select
                             className={inputClass}
                             value={form.semester}
                             onChange={(e) => setForm({ ...form, semester: e.target.value })}
                         >
-                            {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((sem) => (
                                 <option key={sem} value={sem}>Semester {sem}</option>
                             ))}
                         </select>
@@ -109,6 +120,18 @@ export default function Register() {
                         Create Account
                     </button>
                 </form>
+
+                <div className="mt-4 flex flex-col items-center">
+                    <div className="w-full flex items-center gap-2 my-3 text-xs text-slate-400">
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                        <span>OR</span>
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                    </div>
+                    <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={() => setError('Google Sign-Up popup closed or failed')}
+                    />
+                </div>
 
                 <p className="mt-5 text-center text-sm text-slate-600 dark:text-slate-400">
                     Already registered?{' '}

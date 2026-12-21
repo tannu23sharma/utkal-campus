@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CampusFeed from '../components/CampusFeed';
 import ResourcesVault from '../components/ResourcesVault';
+import UserProfile from '../components/UserProfile';
 import ThemeToggle from '../components/ThemeToggle';
+import NotificationBell from '../components/NotificationBell';
 
 export default function Home() {
     const navigate = useNavigate();
-    const [activeTab, setActiveTab] = useState('FEED');
+    const [activeTab, setActiveTab] = useState('FEED'); // 'FEED' | 'RESOURCES' | 'PROFILE'
     const user = JSON.parse(localStorage.getItem('user') || 'null');
 
     const handleLogout = () => {
@@ -15,38 +17,35 @@ export default function Home() {
         navigate('/login');
     };
 
+    const navBtnClass = (tab) =>
+        `px-3 py-1.5 rounded-lg text-sm font-medium transition ${
+            activeTab === tab
+                ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+        }`;
+
     return (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
-            <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 py-4 flex items-center justify-between sticky top-0 z-10">
+            <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10">
                 <div className="flex items-center gap-6">
           <span className="text-lg font-bold text-indigo-600 dark:text-indigo-400">
             Utkal Campus
           </span>
                     <div className="flex gap-2">
-                        <button
-                            onClick={() => setActiveTab('FEED')}
-                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${
-                                activeTab === 'FEED'
-                                    ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                        >
+                        <button onClick={() => setActiveTab('FEED')} className={navBtnClass('FEED')}>
                             Campus Feed
                         </button>
-                        <button
-                            onClick={() => setActiveTab('RESOURCES')}
-                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${
-                                activeTab === 'RESOURCES'
-                                    ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                        >
+                        <button onClick={() => setActiveTab('RESOURCES')} className={navBtnClass('RESOURCES')}>
                             Resources
+                        </button>
+                        <button onClick={() => setActiveTab('PROFILE')} className={navBtnClass('PROFILE')}>
+                            Profile
                         </button>
                     </div>
                 </div>
 
                 <div className="flex items-center gap-3">
+                    <NotificationBell />
                     <ThemeToggle />
                     <span className="text-sm text-slate-700 dark:text-slate-300 hidden sm:inline">
             Hi, {user?.fullName || 'Student'}
@@ -61,7 +60,9 @@ export default function Home() {
             </nav>
 
             <main className="max-w-3xl mx-auto px-4 py-8">
-                {activeTab === 'FEED' ? <CampusFeed /> : <ResourcesVault />}
+                {activeTab === 'FEED' && <CampusFeed />}
+                {activeTab === 'RESOURCES' && <ResourcesVault />}
+                {activeTab === 'PROFILE' && <UserProfile />}
             </main>
         </div>
     );

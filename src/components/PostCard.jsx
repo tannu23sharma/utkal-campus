@@ -13,7 +13,6 @@ export default function PostCard({ post, onToggleLike, onResolve, onDelete, onCo
     const [loadingComments, setLoadingComments] = useState(false);
 
     const [replyText, setReplyText] = useState('');
-    const [replyAnon, setReplyAnon] = useState(false);
     const [replyingTo, setReplyingTo] = useState(null);
 
     const loadComments = async () => {
@@ -37,7 +36,6 @@ export default function PostCard({ post, onToggleLike, onResolve, onDelete, onCo
         if (!replyText.trim()) return;
         await api.post(`/posts/${post.id}/comments`, {
             content: replyText,
-            anonymous: replyAnon,
             parentCommentId: replyingTo ? replyingTo.id : null,
         });
         setReplyText('');
@@ -133,7 +131,7 @@ export default function PostCard({ post, onToggleLike, onResolve, onDelete, onCo
                 </div>
             </div>
 
-            {/* Expandable Nested Replies */}
+            {/* Expandable Threaded Replies */}
             {showComments && (
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
                     {loadingComments ? (
@@ -145,7 +143,9 @@ export default function PostCard({ post, onToggleLike, onResolve, onDelete, onCo
                             {comments.map((c) => (
                                 <div key={c.id} className="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-lg space-y-1.5">
                                     <div className="flex items-center justify-between">
-                                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">{c.authorName}</span>
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      {c.authorName}
+                    </span>
                                         <button
                                             type="button"
                                             onClick={() => setReplyingTo({ id: c.id, authorName: c.authorName })}
@@ -156,14 +156,29 @@ export default function PostCard({ post, onToggleLike, onResolve, onDelete, onCo
                                     </div>
                                     <p className="text-xs text-slate-700 dark:text-slate-300">{c.content}</p>
 
+                                    {/* Nested Replies showing "Replier -> Target" */}
                                     {c.replies && c.replies.length > 0 && (
-                                        <div className="pl-3 mt-2 border-l-2 border-indigo-200 dark:border-indigo-800 space-y-1.5">
+                                        <div className="pl-3 mt-2 border-l-2 border-indigo-300 dark:border-indigo-700 space-y-1.5">
                                             {c.replies.map((r) => (
                                                 <div key={r.id} className="bg-white dark:bg-slate-900 p-2 rounded border border-slate-100 dark:border-slate-800">
-                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block">
-                            {r.authorName}
-                          </span>
-                                                    <span className="text-xs text-slate-700 dark:text-slate-300">{r.content}</span>
+                                                    <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                              {r.authorName}{' '}
+                                {r.replyToName && (
+                                    <span className="font-normal text-indigo-600 dark:text-indigo-400">
+                                  → {r.replyToName}
+                                </span>
+                                )}
+                            </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setReplyingTo({ id: r.id, authorName: r.authorName })}
+                                                            className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline"
+                                                        >
+                                                            Reply
+                                                        </button>
+                                                    </div>
+                                                    <p className="text-xs text-slate-700 dark:text-slate-300 mt-0.5">{r.content}</p>
                                                 </div>
                                             ))}
                                         </div>
@@ -173,11 +188,11 @@ export default function PostCard({ post, onToggleLike, onResolve, onDelete, onCo
                         </div>
                     )}
 
-                    {/* Add Reply Form */}
+                    {/* Add Reply Form (Non-Anonymous) */}
                     <form onSubmit={handleSendComment} className="space-y-2">
                         {replyingTo && (
                             <div className="flex items-center justify-between bg-indigo-50 dark:bg-indigo-950 px-2.5 py-1 rounded text-xs text-indigo-700 dark:text-indigo-300">
-                                <span>Replying to {replyingTo.authorName}</span>
+                                <span>Replying to <strong>{replyingTo.authorName}</strong></span>
                                 <button type="button" onClick={() => setReplyingTo(null)} className="font-bold">
                                     ✕
                                 </button>
@@ -198,14 +213,6 @@ export default function PostCard({ post, onToggleLike, onResolve, onDelete, onCo
                                 Send
                             </button>
                         </div>
-                        <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 cursor-pointer">
-                            <input
-                                type="checkbox"
-                                checked={replyAnon}
-                                onChange={(e) => setReplyAnon(e.target.checked)}
-                            />
-                            Reply anonymously
-                        </label>
                     </form>
                 </div>
             )}

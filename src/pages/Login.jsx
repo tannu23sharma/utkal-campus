@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import api from '../api/axios';
 import ThemeToggle from '../components/ThemeToggle';
 
@@ -19,6 +20,21 @@ export default function Login() {
             navigate('/');
         } catch (err) {
             setError(err.response?.data?.error || 'Invalid email or password');
+        }
+    };
+
+    const handleGoogleSuccess = async (credentialResponse) => {
+        setError('');
+        try {
+            const { data } = await api.post('/auth/google', {
+                credential: credentialResponse.credential,
+                mode: 'LOGIN',
+            });
+            localStorage.setItem('token', data.token);
+            localStorage.setItem('user', JSON.stringify(data));
+            navigate('/');
+        } catch (err) {
+            setError(err.response?.data?.error || 'Google login failed');
         }
     };
 
@@ -70,6 +86,18 @@ export default function Login() {
                         Log In
                     </button>
                 </form>
+
+                <div className="mt-4 flex flex-col items-center">
+                    <div className="w-full flex items-center gap-2 my-3 text-xs text-slate-400">
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                        <span>OR</span>
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                    </div>
+                    <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={() => setError('Google Sign-In popup closed or failed')}
+                    />
+                </div>
 
                 <p className="mt-5 text-center text-sm text-slate-600 dark:text-slate-400">
                     New to Utkal Campus?{' '}
