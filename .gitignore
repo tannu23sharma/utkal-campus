@@ -12,7 +12,13 @@ dist
 dist-ssr
 *.local
 .env
-.env.local
+.env.*
+!.env.example
+
+# Backend (Spring Boot / Maven)
+backend/target/
+backend/uploads/
+backend/src/main/resources/application.properties
 
 # Editor directories and files
 .vscode/*
