@@ -12,6 +12,9 @@ const CATEGORY_TABS = [
 export default function CampusFeed() {
     const [visibility, setVisibility] = useState('GLOBAL');
     const [category, setCategory] = useState('');
+    const [search, setSearch] = useState('');
+    const [timeframe, setTimeframe] = useState('ALL'); // 'ALL' | 'WEEK' | 'MONTH'
+
     const [posts, setPosts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -29,8 +32,9 @@ export default function CampusFeed() {
         setLoading(true);
         setError('');
         try {
-            const params = { visibility };
+            const params = { visibility, timeframe };
             if (category) params.category = category;
+            if (search.trim()) params.search = search.trim();
             const { data } = await api.get('/posts', { params });
             setPosts(data);
         } catch (err) {
@@ -41,8 +45,10 @@ export default function CampusFeed() {
     };
 
     useEffect(() => {
-        fetchPosts();
-    }, [visibility, category]);
+        const timer = setTimeout(() => fetchPosts(), 250);
+        return () => clearTimeout(timer);
+    }, [visibility, category, search, timeframe]);
+
     const handleCreatePost = async (e) => {
         e.preventDefault();
         setSubmitting(true);
@@ -57,8 +63,8 @@ export default function CampusFeed() {
             if (postCategory === 'LOST_AND_FOUND' && imageFile) {
                 formData.append('image', imageFile);
             }
-            await api.post('/posts', formData);
 
+            await api.post('/posts', formData);
             setTitle('');
             setContent('');
             setAnonymous(false);
@@ -74,7 +80,8 @@ export default function CampusFeed() {
             setSubmitting(false);
         }
     };
-            const handleToggleLike = async (postId) => {
+
+    const handleToggleLike = async (postId) => {
         try {
             const { data } = await api.post(`/posts/${postId}/like`);
             setPosts((prev) =>
@@ -97,6 +104,7 @@ export default function CampusFeed() {
             alert(err.response?.data?.message || 'Could not mark as resolved.');
         }
     };
+
     const handleDelete = async (postId) => {
         if (!window.confirm('Are you sure you want to delete this post?')) return;
         try {
@@ -196,8 +204,41 @@ export default function CampusFeed() {
                 </div>
             </form>
 
-            {/* Feed Switcher & Category Tabs */}
+            {/* Search Bar, Date Filter, Feed Switcher & Category Tabs */}
             <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                {/* Search + Date Filter Row */}
+                <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1">
+                        <input
+                            type="text"
+                            placeholder="Search posts by title or keyword..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className="w-full px-3.5 py-2 pr-8 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm"
+                        />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => setSearch('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                                ✕
+                            </button>
+                        )}
+                    </div>
+
+                    <select
+                        value={timeframe}
+                        onChange={(e) => setTimeframe(e.target.value)}
+                        className="px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm"
+                    >
+                        <option value="ALL">Latest (All Time)</option>
+                        <option value="WEEK">Past Week</option>
+                        <option value="MONTH">Past Month</option>
+                    </select>
+                </div>
+
+                {/* Global vs Department Switcher */}
                 <div className="flex gap-2">
                     <button
                         onClick={() => setVisibility('GLOBAL')}
@@ -221,6 +262,7 @@ export default function CampusFeed() {
                     </button>
                 </div>
 
+                {/* Category Tabs */}
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     {CATEGORY_TABS.map((tab) => (
                         <button
@@ -251,7 +293,7 @@ export default function CampusFeed() {
                 </p>
             ) : posts.length === 0 ? (
                 <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500 dark:text-slate-400">
-                    No posts found in this view yet. Be the first to post!
+                    No posts found matching your filters.
                 </div>
             ) : (
                 <div className="space-y-4">
@@ -262,10 +304,22 @@ export default function CampusFeed() {
                             onToggleLike={() => handleToggleLike(post.id)}
                             onResolve={() => handleResolve(post.id)}
                             onDelete={() => handleDelete(post.id)}
+                            onPostUpdated={(updated) =>
+                                setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+                            }
                             onCommentAdded={() =>
                                 setPosts((prev) =>
                                     prev.map((p) =>
                                         p.id === post.id ? { ...p, commentCount: p.commentCount + 1 } : p
+                                    )
+                                )
+                            }
+                            onCommentDeleted={() =>
+                                setPosts((prev) =>
+                                    prev.map((p) =>
+                                        p.id === post.id
+                                            ? { ...p, commentCount: Math.max(0, p.commentCount - 1) }
+                                            : p
                                     )
                                 )
                             }
@@ -276,3 +330,4 @@ export default function CampusFeed() {
         </div>
     );
 }
+
