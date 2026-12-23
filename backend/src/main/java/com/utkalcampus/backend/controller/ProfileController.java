@@ -67,6 +67,7 @@ public class ProfileController {
                 user.getFullName(),
                 user.getEmail(),
                 user.getDepartment(),
+                user.getStudyYear(),
                 user.getSemester(),
                 user.getRole().name(),
                 user.getCreatedAt(),
@@ -84,6 +85,7 @@ public class ProfileController {
         User user = getCurrentUser(auth);
         user.setFullName(req.fullName().trim());
         user.setDepartment(req.department().trim());
+        user.setStudyYear(req.studyYear().trim());
         user.setSemester(req.semester());
         user.setProfileCompleted(true);
         userRepository.save(user);

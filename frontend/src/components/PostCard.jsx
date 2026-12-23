@@ -1,12 +1,27 @@
-import { useState } from 'react';
+
 import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
-
+import { useRef, useState } from 'react';
 const BADGE_COLORS = {
     ANNOUNCEMENT: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
     QUESTION: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
     LOST_AND_FOUND: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300',
 };
+
+function sanitizePostHtml(html) {
+    if (!html) return '';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script, style, iframe, object, embed').forEach((el) => el.remove());
+    doc.querySelectorAll('*').forEach((el) => {
+        [...el.attributes].forEach((attr) => {
+            if (attr.name.startsWith('on') || attr.value.trim().toLowerCase().startsWith('javascript:')) {
+                el.removeAttribute(attr.name);
+            }
+        });
+    });
+    return doc.body.innerHTML;
+}
+
 
 export default function PostCard({
                                      post,
@@ -28,11 +43,54 @@ export default function PostCard({
         const saved = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
         return saved.includes(post.id);
     });
+    const editEditorRef = useRef(null);
+    const [removeAttachment, setRemoveAttachment] = useState(false);
+
+    const [activeFormats, setActiveFormats] = useState({
+        h1: false,
+        h2: false,
+        bold: false,
+        italic: false,
+        list: false,
+    });
+
+    const updateActiveFormats = () => {
+        const block = (document.queryCommandValue('formatBlock') || '').toLowerCase();
+        setActiveFormats({
+            h1: block === 'h2',
+            h2: block === 'h3',
+            bold: document.queryCommandState('bold'),
+            italic: document.queryCommandState('italic'),
+            list: document.queryCommandState('insertUnorderedList'),
+        });
+    };
+
+    const applyEditFormat = (cmd, val = null) => {
+        if (cmd === 'formatBlock') {
+            const current = (document.queryCommandValue('formatBlock') || '').toLowerCase();
+            document.execCommand('formatBlock', false, current === val.toLowerCase() ? 'P' : val);
+        } else {
+            document.execCommand(cmd, false, val);
+        }
+        editEditorRef.current?.focus();
+        updateActiveFormats();
+    };
+
+    const fmtBtnClass = (isActive) =>
+        `px-2 py-1 text-xs rounded transition ${
+            isActive
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+        }`;
+
 
     const toggleBookmark = () => {
         const saved = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
         const next = bookmarked ? saved.filter((id) => id !== post.id) : [...saved, post.id];
         localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
+        if (!bookmarked) {
+            api.post(`/posts/${post.id}/bookmark`).catch(() => {});
+        }
         setBookmarked(!bookmarked);
     };
     const [editTitle, setEditTitle] = useState(post.title);
@@ -60,19 +118,26 @@ export default function PostCard({
 
     const handleSaveEdit = async (e) => {
         e.preventDefault();
-        if (!editTitle.trim() || !editContent.trim()) return;
+        const rawHtml = editEditorRef.current?.innerHTML || editContent;
+        const plainText = (editEditorRef.current?.innerText || '').trim();
+        if (!plainText) return;
+
+        const updatedTitle = plainText.split('\n')[0].slice(0, 120) || post.title;
         setSavingEdit(true);
         try {
             const { data } = await api.put(`/posts/${post.id}`, {
-                title: editTitle,
-                content: editContent,
+                title: updatedTitle,
+                content: rawHtml,
+                removeAttachment,
             });
             if (onPostUpdated) onPostUpdated(data);
             setEditing(false);
+            setRemoveAttachment(false);
         } finally {
             setSavingEdit(false);
         }
     };
+
 
     const handleSendComment = async (e) => {
         e.preventDefault();
@@ -187,68 +252,93 @@ export default function PostCard({
                     </div>
                 </div>
 
-            {/* Title & Content OR Inline Edit Form */}
-            {editing ? (
-                <form onSubmit={handleSaveEdit} className="space-y-2.5">
-                    <input
-                        type="text"
-                        required
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm font-semibold"
-                    />
-                    <textarea
-                        rows={3}
-                        required
-                        value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
-                        className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm"
-                    />
-                    <div className="flex gap-2">
-                        <button
-                            type="submit"
-                            disabled={savingEdit}
-                            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-lg"
-                        >
-                            {savingEdit ? 'Saving...' : 'Save'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setEditing(false)}
-                            className="px-3.5 py-1.5 border border-slate-300 dark:border-slate-700 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-300"
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </form>
-            ) : (
-                <div>
-                    <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">{post.title}</h4>
-                    <p className="text-sm text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-line">{post.content}</p>
-                    {post.imageUrl && (() => {
-                        const mediaUrl = post.imageUrl.replace(/^https?:\/\/localhost:8080/, '');
-                        const isPdfOrDoc = /\.(pdf|docx?|pptx?|txt)$/i.test(mediaUrl);
-                        return isPdfOrDoc ? (
-                            <a
-                                href={mediaUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="mt-3 flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs font-medium text-indigo-600 dark:text-indigo-400"
+                {editing ? (
+                    <form onSubmit={handleSaveEdit} className="space-y-2.5">
+                        {/* Rich Text Toolbar */}
+                        <div className="flex flex-wrap items-center gap-1 pb-1.5 border-b border-slate-200 dark:border-slate-800">
+                            <button type="button" onClick={() => applyEditFormat('formatBlock', 'H2')} className={`${fmtBtnClass(activeFormats.h1)} font-bold`}>H1</button>
+                            <button type="button" onClick={() => applyEditFormat('formatBlock', 'H3')} className={`${fmtBtnClass(activeFormats.h2)} font-semibold`}>H2</button>
+                            <button type="button" onClick={() => applyEditFormat('bold')} className={`${fmtBtnClass(activeFormats.bold)} font-bold`}>B</button>
+                            <button type="button" onClick={() => applyEditFormat('italic')} className={`${fmtBtnClass(activeFormats.italic)} italic`}>I</button>
+                            <button type="button" onClick={() => applyEditFormat('insertUnorderedList')} className={fmtBtnClass(activeFormats.list)}>• List</button>
+                        </div>
+
+                        <div
+                            ref={editEditorRef}
+                            contentEditable
+                            suppressContentEditableWarning
+                            onKeyUp={updateActiveFormats}
+                            onMouseUp={updateActiveFormats}
+                            dangerouslySetInnerHTML={{ __html: sanitizePostHtml(post.content) }}
+                            className="min-h-[110px] w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm focus:outline-none [&_h2]:text-lg [&_h2]:font-bold [&_h3]:text-base [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5"
+                        />
+                        {/* Existing Attachment Removal Option */}
+                        {post.imageUrl && (
+                            <div className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs">
+              <span className={removeAttachment ? 'line-through text-slate-400' : 'text-slate-700 dark:text-slate-300'}>
+                {removeAttachment ? 'Attachment will be removed' : 'Current attachment included'}
+              </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setRemoveAttachment((prev) => !prev)}
+                                    className="font-medium text-rose-600 dark:text-rose-400 hover:underline"
+                                >
+                                    {removeAttachment ? 'Undo' : 'Remove file'}
+                                </button>
+                            </div>
+                        )}
+
+                        <div className="flex gap-2">
+                            <button
+                                type="submit"
+                                disabled={savingEdit}
+                                className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-lg"
                             >
-                                <span>Attached Document</span>
-                                <span>Open ↗</span>
-                            </a>
-                        ) : (
-                            <img
-                                src={mediaUrl}
-                                alt={post.title}
-                                className="mt-3 max-h-80 w-auto rounded-2xl border border-slate-200 dark:border-slate-800 object-cover"
-                            />
-                        );
-                    })()}
-                </div>
-            )}
-            {/* Author Metadata & Like / Reply Buttons */}
+                                {savingEdit ? 'Saving...' : 'Save'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setEditing(false);
+                                    setRemoveAttachment(false);
+                                }}
+                                className="px-3.5 py-1.5 border border-slate-300 dark:border-slate-700 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-300"
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                ) : (
+                    <div>
+                        <div
+                            dangerouslySetInnerHTML={{ __html: sanitizePostHtml(post.content) }}
+                            className="text-sm text-slate-800 dark:text-slate-200 break-words [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mb-1 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1"
+                        />
+                        {post.imageUrl && (() => {
+                            const mediaUrl = post.imageUrl.replace(/^https?:\/\/localhost:8080/, '');
+                            const isPdfOrDoc = /\.(pdf|docx?|pptx?|txt)$/i.test(mediaUrl);
+                            return isPdfOrDoc ? (
+                                <a
+                                    href={mediaUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-3 flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs font-medium text-indigo-600 dark:text-indigo-400"
+                                >
+                                    <span>Attached Document</span>
+                                    <span>Open ↗</span>
+                                </a>
+                            ) : (
+                                <img
+                                    src={mediaUrl}
+                                    alt={post.title}
+                                    className="mt-3 max-h-80 w-auto rounded-2xl border border-slate-200 dark:border-slate-800 object-cover"
+                                />
+                            );
+                        })()}
+                    </div>
+                )}
+
+                {/* Author Metadata & Like / Reply Buttons */}
             <div className="pt-2 flex items-center justify-between max-w-sm text-xs text-slate-500 dark:text-slate-400">
                     <button
                         onClick={onToggleLike}

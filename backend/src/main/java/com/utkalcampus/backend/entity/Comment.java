@@ -23,7 +23,7 @@ public class Comment {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 
-    @Column(nullable = false)
+    @Column(nullable = true)
     private String replyToName;
 
     @ManyToOne(fetch = FetchType.LAZY)

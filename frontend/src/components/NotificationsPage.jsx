@@ -15,9 +15,9 @@ export default function NotificationsPage() {
             const { data } = await api.get('/notifications');
             const list = Array.isArray(data)
                 ? data
-                : Array.isArray(data?.content)
-                  ? data.content
-                  : [];
+                : Array.isArray(data?.notifications)
+                    ? data.notifications
+                    : [];
             setNotifications(list);
         } catch {
             setError('Failed to load notifications.');
@@ -33,14 +33,14 @@ export default function NotificationsPage() {
     const handleMarkAllRead = async () => {
         try {
             await api.patch('/notifications/read-all');
-            setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+            setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
         } catch {
             // Ignore transient errors
         }
     };
 
     const safeNotifications = Array.isArray(notifications) ? notifications.filter(Boolean) : [];
-    const unreadCount = safeNotifications.filter((n) => !n.read).length;
+    const unreadCount = safeNotifications.filter((n) => !n.isRead).length;
 
     return (
         <div className="space-y-4">
@@ -81,8 +81,8 @@ export default function NotificationsPage() {
                     {safeNotifications.map((n, idx) => (
                         <div
                             key={n.id ?? idx}
-                            className={`py-4 px-2 space-y-1 ${
-                                !n.read ? 'bg-indigo-50/40 dark:bg-indigo-950/20 rounded-lg' : ''
+                            className={`py-4 px-3 space-y-1 ${
+                                !n.isRead ? 'bg-indigo-50/60 dark:bg-indigo-950/30 rounded-lg' : ''
                             }`}
                         >
                             <p className="text-sm text-slate-800 dark:text-slate-200">

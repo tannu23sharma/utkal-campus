@@ -4,6 +4,7 @@ import { GoogleLogin } from '@react-oauth/google';
 import api from '../api/axios';
 import ThemeToggle from '../components/ThemeToggle';
 import DepartmentSelect from '../components/DepartmentSelect';
+import { SEMESTERS } from '../constants/departments';
 
 export default function Register() {
     const navigate = useNavigate();
@@ -12,10 +13,8 @@ export default function Register() {
         email: '',
         password: '',
         department: 'Computer Science & Applications',
-        courseName: '',
-        admissionYear: '',
-        passoutYear: '',
         studyYear: '1st Year',
+        semester: 1,
     });
     const [error, setError] = useState('');
 
@@ -25,7 +24,7 @@ export default function Register() {
         try {
             const { data } = await api.post('/auth/register', {
                 ...form,
-                semester: 1,
+                semester: Number(form.semester),
             });
             localStorage.setItem('token', data.token);
             localStorage.setItem('user', JSON.stringify(data));
@@ -105,35 +104,7 @@ export default function Register() {
                         onChange={(e) => setForm({ ...form, department: e.target.value })}
                         className={inputClass}
                     />
-                    <input
-                        type="text"
-                        placeholder="Course Name (e.g. B.Sc. Computer Science, MCA)"
-                        required
-                        className={inputClass}
-                        value={form.courseName}
-                        onChange={(e) => setForm({ ...form, courseName: e.target.value })}
-                    />
-                    <div className="grid grid-cols-3 gap-2">
-                        <input
-                            type="number"
-                            placeholder="Admission Yr"
-                            required
-                            min="2000"
-                            max="2035"
-                            className={inputClass}
-                            value={form.admissionYear}
-                            onChange={(e) => setForm({ ...form, admissionYear: e.target.value })}
-                        />
-                        <input
-                            type="number"
-                            placeholder="Pass Out Yr"
-                            required
-                            min="2000"
-                            max="2040"
-                            className={inputClass}
-                            value={form.passoutYear}
-                            onChange={(e) => setForm({ ...form, passoutYear: e.target.value })}
-                        />
+                    <div className="grid grid-cols-2 gap-3">
                         <select
                             className={inputClass}
                             value={form.studyYear}
@@ -141,6 +112,15 @@ export default function Register() {
                         >
                             {['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((yr) => (
                                 <option key={yr} value={yr}>{yr}</option>
+                            ))}
+                        </select>
+                        <select
+                            className={inputClass}
+                            value={form.semester}
+                            onChange={(e) => setForm({ ...form, semester: e.target.value })}
+                        >
+                            {SEMESTERS.map((sem) => (
+                                <option key={sem} value={sem}>Semester {sem}</option>
                             ))}
                         </select>
                     </div>

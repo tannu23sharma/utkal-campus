@@ -10,52 +10,72 @@ const DEV_ACCOUNTS = [
         name: 'Bironchi Kulesika',
         email: 'bironchi.kulesika@utkal.ac.in',
         password: 'password123',
-        bio: 'MCA Semester 3 | Full-stack & systems enthusiast. Always up for hackathons and campus tech.',
-        linkedin: 'https://linkedin.com/in/bironchi-kulesika',
-        twitter: 'https://x.com/bironchi_dev',
-        website: 'https://bironchi.dev',
+        department: 'Computer Science & Applications',
+        studyYear: '2nd Year',
+        semester: 3,
     },
     {
         id: 'dev-tanu',
         name: 'Tanu Sharma',
         email: 'tanu.sharma@utkal.ac.in',
         password: 'password123',
-        bio: 'CS & Applications | AI/ML study group lead. Sharing notes, PYQs, and PyTorch tips.',
-        linkedin: 'https://linkedin.com/in/tanu-sharma-cs',
-        instagram: 'https://instagram.com/tanu.sharma.ai',
-        website: 'https://tanusharma.dev',
+        department: 'Computer Science & Applications',
+        studyYear: '2nd Year',
+        semester: 3,
     },
 ];
 
 export default function Login() {
     const navigate = useNavigate();
     const [error, setError] = useState('');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError('');
+        try {
+            const { data } = await api.post('/auth/login', { email, password });
+            localStorage.setItem('token', data.token);
+            localStorage.setItem('user', JSON.stringify(data));
+            navigate('/');
+        } catch (err) {
+            setError(err.response?.data?.error || 'Invalid email or password');
+        }
+    };
 
     const handleDevLogin = async (account) => {
         setError('');
-        localStorage.removeItem('token');
         try {
             const { data } = await api.post('/auth/login', {
                 email: account.email,
                 password: account.password,
             });
             localStorage.setItem('token', data.token);
-            localStorage.setItem(
-                'user',
-                JSON.stringify({
-                    ...data,
-                    bio: data.bio || account.bio,
-                    linkedin: data.linkedin || account.linkedin,
-                    instagram: data.instagram || account.instagram,
-                    twitter: data.twitter || account.twitter,
-                    website: data.website || account.website,
-                })
-            );
+            localStorage.setItem('user', JSON.stringify(data));
             navigate('/');
         } catch (err) {
-            const status = err.response?.status ? `(${err.response.status}) ` : '';
-            const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'Dev account login failed';
-            setError(`${status}${msg}`);
+            // If account doesn't exist in Supabase yet (401), auto-register it once
+            if (err.response?.status === 401) {
+                try {
+                    const { data } = await api.post('/auth/register', {
+                        fullName: account.name,
+                        email: account.email,
+                        password: account.password,
+                        department: account.department,
+                        studyYear: account.studyYear,
+                        semester: account.semester,
+                    });
+                    localStorage.setItem('token', data.token);
+                    localStorage.setItem('user', JSON.stringify(data));
+                    navigate('/');
+                    return;
+                } catch (regErr) {
+                    setError(regErr.response?.data?.error || 'Could not auto-create dev account');
+                    return;
+                }
+            }
+            setError(err.response?.data?.error || 'Dev account login failed');
         }
     };
 
@@ -68,21 +88,15 @@ export default function Login() {
             });
             localStorage.setItem('token', data.token);
             localStorage.setItem(
-                'user',
-                JSON.stringify({
-                    ...data,
-                    bio: data.bio || account.bio,
-                    linkedin: data.linkedin || account.linkedin,
-                    instagram: data.instagram || account.instagram,
-                    twitter: data.twitter || account.twitter,
-                    website: data.website || account.website,
-                })
+                'user', JSON.stringify(data)
             );
             navigate('/');
         } catch (err) {
             setError(err.response?.data?.error || 'Google login failed');
         }
     };
+    const inputClass =
+        'w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm';
 
     return (
         <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 transition-colors">
@@ -104,9 +118,39 @@ export default function Login() {
                         {error}
                     </div>
                 )}
-
-                <div className="mt-6 flex flex-col items-center">
-                    <GoogleLogin
+                {/* Email & Password Form */}
+                <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+                    <input
+                        type="email"
+                        placeholder="University Email"
+                        required
+                        className={inputClass}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                    />
+                    <input
+                        type="password"
+                        placeholder="Password"
+                        required
+                        className={inputClass}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                        type="submit"
+                        className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg text-sm transition"
+                    >
+                        Log In
+                    </button>
+                </form>
+                {/* Google Sign-In Option */}
+                <div className="mt-4 flex flex-col items-center">
+                    <div className="w-full flex items-center gap-2 my-3 text-xs text-slate-400">
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                        <span>OR</span>
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                    </div>
+                   <GoogleLogin
                         onSuccess={handleGoogleSuccess}
                         onError={() => setError('Google Sign-In popup closed or failed')}
                     />

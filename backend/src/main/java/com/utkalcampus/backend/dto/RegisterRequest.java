@@ -9,5 +9,6 @@ public record RegisterRequest (
     @Email @NotBlank String email,
     @Size(min=8, message = "Password must be at least 8 characters") String password,
     String department,
-    Integer semester
+    Integer semester,
+    String studyYear
 ) {}

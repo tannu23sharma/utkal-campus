@@ -71,9 +71,6 @@ public class PostController {
         String savedImageUrl = null;
         if (image != null && !image.isEmpty()) {
             String contentType = image.getContentType();
-            if (contentType == null || !contentType.startsWith("image/")) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only image files are allowed");
-            }
             Files.createDirectories(Paths.get("uploads"));
             String ext = "";
             String originalName = image.getOriginalFilename();
@@ -128,8 +125,23 @@ public class PostController {
                 .toList();
     }
 
+    private void notifyUser(User recipient, User actor, String actionText, Post post) {
+        if (recipient == null || actor == null || recipient.getId().equals(actor.getId())) {
+            return; // Never notify yourself
+        }
+        String msg = actor.getFullName() + actionText + "\"" + post.getTitle() + "\"";
+        if (msg.length() > 250) {
+            msg = msg.substring(0, 247) + "...";
+        }
+        notificationRepository.save(Notification.builder()
+                .recipient(recipient)
+                .message(msg)
+                .postId(post.getId())
+                .build());
+    }
     // 3. Toggle Like on a Post
     @PostMapping("/{postId}/like")
+    @Transactional
     public Map<String, Object> toggleLike(@PathVariable Long postId, Authentication auth) {
         User currentUser = getCurrentUser(auth);
         Post post = postRepository.findById(postId)
@@ -143,10 +155,23 @@ public class PostController {
         } else {
             postLikeRepository.save(PostLike.builder().post(post).user(currentUser).build());
             liked = true;
+            notifyUser(post.getAuthor(), currentUser, " liked your post ", post);
         }
 
         long count = postLikeRepository.countByPostId(postId);
         return Map.of("liked", liked, "likeCount", count);
+    }
+
+    // 3b. Notify Post Author on Bookmark
+    @PostMapping("/{postId}/bookmark")
+    @Transactional
+    public Map<String, String> notifyBookmark(@PathVariable Long postId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
+        Post post = postRepository.findById(postId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+
+        notifyUser(post.getAuthor(), currentUser, " bookmarked your post ", post);
+        return Map.of("status", "ok");
     }
 
     // 4. Get Replies/Comments for a Post
@@ -315,6 +340,19 @@ public class PostController {
 
         post.setTitle(req.title().trim());
         post.setContent(req.content().trim());
+
+        if (req.removeAttachment() && post.getImageUrl() != null) {
+            // delete of local file if stored in uploads/
+            String url = post.getImageUrl();
+            int idx = url.indexOf("/uploads/");
+            if (idx != -1) {
+                String fileName = url.substring(idx + "/uploads/".length());
+                try {
+                    Files.deleteIfExists(Paths.get("uploads").resolve(fileName));
+                } catch (IOException ignored) {}
+            }
+            post.setImageUrl(null);
+        }
 
         return toPostResponse(postRepository.save(post), currentUser);
     }

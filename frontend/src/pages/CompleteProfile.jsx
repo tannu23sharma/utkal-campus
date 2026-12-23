@@ -11,6 +11,7 @@ export default function CompleteProfile() {
 
     const [fullName, setFullName] = useState(storedUser.fullName || '');
     const [department, setDepartment] = useState('Computer Science & Applications');
+    const [studyYear, setStudyYear] = useState('1st Year');
     const [semester, setSemester] = useState(1);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
@@ -23,6 +24,7 @@ export default function CompleteProfile() {
             const { data } = await api.put('/profile', {
                 fullName,
                 department,
+                studyYear,
                 semester: Number(semester),
             });
 
@@ -31,6 +33,9 @@ export default function CompleteProfile() {
                 JSON.stringify({
                     ...storedUser,
                     fullName: data.fullName,
+                    department: data.department,
+                    studyYear: data.studyYear,
+                    semester: data.semester,
                     profileCompleted: true,
                 })
             );
@@ -90,7 +95,18 @@ export default function CompleteProfile() {
                             className={inputClass}
                         />
                     </div>
-
+                    <div>
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Study Year</label>
+                        <select
+                            value={studyYear}
+                            onChange={(e) => setStudyYear(e.target.value)}
+                            className={inputClass}
+                        >
+                            {['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((yr) => (
+                                <option key={yr} value={yr}>{yr}</option>
+                            ))}
+                        </select>
+                    </div>
                     <div>
                         <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                             Current Semester

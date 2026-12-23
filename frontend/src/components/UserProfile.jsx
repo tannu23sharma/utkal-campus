@@ -1,11 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-import ThemeToggle from './ThemeToggle';
 import PostCard from './PostCard';
 import ResourceCard from './ResourceCard';
-import { SEMESTERS } from '../constants/departments';
-import DepartmentSelect from './DepartmentSelect';
 import { ProfileSkeleton } from './Skeletons';
 
 const ImageGalleryModal = lazy(() => import('./ImageGalleryModal'));
@@ -18,11 +15,6 @@ export default function UserProfile() {
     const [loading, setLoading] = useState(true);
     const [activeSection, setActiveSection] = useState('POSTS'); // 'POSTS' | 'UPLOADS' | 'BOOKMARKS' | 'ACTIVITIES'
 
-    // Edit mode state
-    const [editing, setEditing] = useState(false);
-    const [fullName, setFullName] = useState('');
-    const [department, setDepartment] = useState('Computer Science & Applications');
-    const [semester, setSemester] = useState(1);
     const [avatarPreview, setAvatarPreview] = useState(() => {
         const stored = JSON.parse(localStorage.getItem('user') || '{}');
         return stored.profilePictureUrl || '';
@@ -32,17 +24,12 @@ export default function UserProfile() {
         return stored.bannerImageUrl || '';
     });
     const [galleryModal, setGalleryModal] = useState(null); // null | 'avatar' | 'banner'
-    const [saving, setSaving] = useState(false);
-    const [message, setMessage] = useState('');
 
     const fetchProfile = async () => {
         setLoading(true);
         try {
             const { data } = await api.get('/profile');
             setProfile(data);
-            setFullName(data.fullName);
-            setDepartment(data.department || 'Computer Science & Applications');
-            setSemester(data.semester || 1);
 
             const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
             const { data: allPosts } = await api.get('/posts', { params: { visibility: 'GLOBAL' } });
@@ -68,38 +55,6 @@ export default function UserProfile() {
     useEffect(() => {
         fetchProfile();
     }, []);
-
-    const handleSaveProfile = async (e) => {
-        e.preventDefault();
-        setSaving(true);
-        setMessage('');
-        try {
-            const { data } = await api.put('/profile', {
-                fullName,
-                department,
-                semester: Number(semester),
-            });
-            setProfile(data);
-            setEditing(false);
-            setMessage('Profile updated!');
-
-            // Keep localStorage user display name & avatar in sync
-            const stored = JSON.parse(localStorage.getItem('user') || '{}');
-            localStorage.setItem(
-                'user',
-                JSON.stringify({
-                    ...stored,
-                    fullName: data.fullName,
-                    department: data.department,
-                    profilePictureUrl: avatarPreview || undefined,
-                })
-            );
-        } catch {
-            setMessage('Failed to update profile.');
-        } finally {
-            setSaving(false);
-        }
-    };
 
     const handleToggleLike = async (postId) => {
         const { data } = await api.post(`/posts/${postId}/like`);
@@ -153,13 +108,9 @@ export default function UserProfile() {
         localStorage.setItem('user', JSON.stringify(updated));
         window.dispatchEvent(new Event('user-updated'));
     };
-
-    const inputClass =
-        'w-full px-3.5 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm';
-
     return (
         <div className="space-y-5">
-            {/* Twitter-style Profile Header */}
+            {/* Profile Header */}
             <div className="space-y-2">
                 <div
                     role="button"
@@ -187,11 +138,12 @@ export default function UserProfile() {
                         aria-label="Back"
                         className="absolute top-3 left-3 p-2 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-sm transition"
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                        <svg xmlns="http://w3.org" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
                             <path d="m15 18-6-6 6-6" />
                         </svg>
                     </button>
                 </div>
+
                 <div className="px-3 -mt-10 flex items-end justify-between gap-3">
                     <div className="flex items-end gap-3 min-w-0">
                         <button
@@ -223,55 +175,34 @@ export default function UserProfile() {
                     </button>
                 </div>
 
-                    <div className="px-3 pt-1 space-y-1.5">
-                        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
-                            {profile.fullName}
-                        </h2>
-                        {JSON.parse(localStorage.getItem('userPrivacy') || '{"showEmail":true}').showEmail && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                                {profile.email}
-                            </p>
+                <div className="px-3 pt-1 space-y-1">
+                    <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {profile.fullName}
+                    </h2>
+                    {JSON.parse(localStorage.getItem('userPrivacy') || '{"showEmail":true}').showEmail && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {profile.email}
+                        </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                        <span>{profile.department || 'Department not set'}</span>
+                        {profile.studyYear && (
+                            <>
+                                <span>•</span>
+                                <span>{profile.studyYear}</span>
+                            </>
                         )}
-                        {(() => {
-                            const stored = JSON.parse(localStorage.getItem('user') || '{}');
-                            const links = [
-                                { label: 'LinkedIn', url: stored.linkedin },
-                                { label: 'Instagram', url: stored.instagram },
-                                { label: 'Twitter / X', url: stored.twitter },
-                                { label: 'Website', url: stored.website },
-                            ].filter((l) => l.url);
-                            return (
-                                <>
-                                    {stored.bio && (
-                                        <p className="text-sm text-slate-700 dark:text-slate-300 pt-0.5">
-                                            {stored.bio}
-                                        </p>
-                                    )}
-                                    <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                                        <span>{profile.department || 'Department not set'}</span>
-                                    </div>
-                                    {links.length > 0 && (
-                                        <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
-                                            {links.map((l) => (
-                                                <a
-                                                    key={l.label}
-                                                    href={l.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
-                                                >
-                                                    {l.label} ↗
-                                                </a>
-                                            ))}
-                                        </div>
-                                    )}
-                                </>
-                            );
-                        })()}
+                        {profile.semester && (
+                            <>
+                                <span>•</span>
+                                <span>Semester {profile.semester}</span>
+                            </>
+                        )}
                     </div>
+                </div>
             </div>
 
-            {/* 2. Sub-Tabs: My Posts vs My Uploads */}
+            {/* Sub-Tabs */}
             <div className="grid grid-cols-4 border-b border-slate-200 dark:border-slate-800">
                 {[
                     { key: 'POSTS', label: 'Posts' },
@@ -294,7 +225,7 @@ export default function UserProfile() {
                 ))}
             </div>
 
-            {/* 3. Tab Content */}
+            {/* Tab Content */}
             {activeSection === 'POSTS' ? (
                 profile.myPosts.length === 0 ? (
                     <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -309,6 +240,12 @@ export default function UserProfile() {
                                 onToggleLike={() => handleToggleLike(post.id)}
                                 onResolve={() => handleResolvePost(post.id)}
                                 onDelete={() => handleDeletePost(post.id)}
+                                onPostUpdated={(updated) =>
+                                    setProfile((prev) => ({
+                                        ...prev,
+                                        myPosts: prev.myPosts.map((p) => (p.id === updated.id ? updated : p)),
+                                    }))
+                                }
                                 onCommentAdded={() =>
                                     setProfile((prev) => ({
                                         ...prev,
@@ -330,17 +267,18 @@ export default function UserProfile() {
                     <div className="space-y-2">
                         {activityPosts.map((post) => (
                             <div key={post.id}>
-                                        <PostCard
-                                            post={post}
-                                            onToggleLike={() => handleToggleLike(post.id)}
-                                            onResolve={() => handleResolve(post.id)}
-                                            onDelete={() => handleDeletePost(post.id)}
-                                            onCommentAdded={fetchProfile}
-                                            onCommentDeleted={fetchProfile}
-                                        />
-                                    </div>
-                                ))}
+                                <PostCard
+                                    post={post}
+                                    onToggleLike={() => handleToggleLike(post.id)}
+                                    onResolve={() => handleResolvePost(post.id)}
+                                    onDelete={() => handleDeletePost(post.id)}
+                                    onPostUpdated={fetchProfile}
+                                    onCommentAdded={fetchProfile}
+                                    onCommentDeleted={fetchProfile}
+                                />
                             </div>
+                        ))}
+                    </div>
                 )
             ) : activeSection === 'BOOKMARKS' ? (
                 bookmarkedPosts.length === 0 ? (
@@ -354,8 +292,9 @@ export default function UserProfile() {
                                 key={post.id}
                                 post={post}
                                 onToggleLike={() => handleToggleLike(post.id)}
-                                onResolve={() => handleResolve(post.id)}
+                                onResolve={() => handleResolvePost(post.id)}
                                 onDelete={() => handleDeletePost(post.id)}
+                                onPostUpdated={fetchProfile}
                                 onCommentAdded={fetchProfile}
                                 onCommentDeleted={fetchProfile}
                             />

@@ -9,6 +9,7 @@ public record UserProfileResponse(
         String fullName,
         String email,
         String department,
+        String studyYear,
         Integer semester,
         String role,
         LocalDateTime joinedAt,

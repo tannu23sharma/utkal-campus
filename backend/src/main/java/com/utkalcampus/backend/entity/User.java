@@ -29,6 +29,7 @@ public class User {
     private String password;
 
     private String department;
+    private String studyYear;
     private Integer semester;
 
     @Enumerated(EnumType.STRING)

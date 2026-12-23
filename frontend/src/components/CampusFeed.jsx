@@ -54,7 +54,7 @@ export default function CampusFeed() {
             formData.append('category', postCategory);
             formData.append('visibility', postVisibility);
             formData.append('anonymous', anonymous);
-            if (postCategory === 'LOST_AND_FOUND' && imageFile) {
+            if (imageFile) {
                 formData.append('image', imageFile);
             }
 

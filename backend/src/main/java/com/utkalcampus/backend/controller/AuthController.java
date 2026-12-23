@@ -76,7 +76,8 @@ public class AuthController {
                 User newUser = User.builder()
                         .fullName(name != null ? name : email.split("@")[0])
                         .email(email)
-                        .department("Computer Science & Applications") // Student can update in Profile tab
+                        .department("Computer Science & Applications")
+                        .studyYear("1st year")
                         .semester(1)
                         .role(Role.STUDENT)
                         .profileCompleted(false)
@@ -108,6 +109,7 @@ public class AuthController {
                 .email(normalizedEmail)
                 .password(passwordEncoder.encode(req.password()))
                 .department(req.department())
+                .studyYear(req.studyYear())
                 .semester(req.semester())
                 .role(Role.STUDENT)
                 .build();
@@ -124,7 +126,7 @@ public class AuthController {
         String normalizedEmail = req.email().trim().toLowerCase();
 
         return userRepository.findByEmail(normalizedEmail)
-                .filter(user -> passwordEncoder.matches(req.password(), user.getPassword()))
+                .filter(user ->user.getPassword() != null && passwordEncoder.matches(req.password(), user.getPassword()))
                 .<ResponseEntity<?>>map(user -> {
                     String token = jwtService.generateToken(user);
                     return ResponseEntity.ok(

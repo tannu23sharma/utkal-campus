@@ -21,10 +21,43 @@ export default function ComposePost() {
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
 
-    const applyFormat = (cmd, val = null) => {
-        document.execCommand(cmd, false, val);
-        editorRef.current?.focus();
+
+    const [activeFormats, setActiveFormats] = useState({
+        h1: false,
+        h2: false,
+        bold: false,
+        italic: false,
+        list: false,
+    });
+
+    const updateActiveFormats = () => {
+        const block = (document.queryCommandValue('formatBlock') || '').toLowerCase();
+        setActiveFormats({
+            h1: block === 'h2',
+            h2: block === 'h3',
+            bold: document.queryCommandState('bold'),
+            italic: document.queryCommandState('italic'),
+            list: document.queryCommandState('insertUnorderedList'),
+        });
     };
+
+    const applyFormat = (cmd, val = null) => {
+        if (cmd === 'formatBlock') {
+            const current = (document.queryCommandValue('formatBlock') || '').toLowerCase();
+            document.execCommand('formatBlock', false, current === val.toLowerCase() ? 'P' : val);
+        } else {
+            document.execCommand(cmd, false, val);
+        }
+        editorRef.current?.focus();
+        updateActiveFormats();
+    };
+
+    const fmtBtnClass = (isActive) =>
+        `px-2.5 py-1 text-xs rounded transition ${
+            isActive
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+        }`;
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -60,7 +93,7 @@ export default function ComposePost() {
             formData.append('category', postCategory);
             formData.append('visibility', postVisibility);
             formData.append('anonymous', anonymous);
-            if (postCategory === 'LOST_AND_FOUND' && imageFile) {
+            if (imageFile) {
                 formData.append('image', imageFile);
             }
 
@@ -166,13 +199,6 @@ export default function ComposePost() {
                                     onChange={(e) => setAcademicYear(e.target.value)}
                                     className="px-3 py-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-lg text-sm"
                                 />
-                                <input
-                                    type="text"
-                                    placeholder="Batch / Scheme (optional)"
-                                    value={batch}
-                                    onChange={(e) => setBatch(e.target.value)}
-                                    className="px-3 py-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-lg text-sm"
-                                />
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                                 <select
@@ -189,7 +215,7 @@ export default function ComposePost() {
                                     onChange={(e) => setSemester(e.target.value)}
                                     className="px-3 py-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-lg text-sm"
                                 >
-                                    {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
+                                    {[1,2,3,4,5,6,7,8,9,10].map((s) => (
                                         <option key={s} value={s}>Semester {s}</option>
                                     ))}
                                 </select>
@@ -211,19 +237,21 @@ export default function ComposePost() {
                         <div className="space-y-2">
                             {/* Rich Text Toolbar */}
                             <div className="flex flex-wrap items-center gap-1 pb-2 border-b border-slate-100 dark:border-slate-800">
-                                <button type="button" onClick={() => applyFormat('formatBlock', 'H2')} className="px-2.5 py-1 text-xs font-bold rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">H1</button>
-                                <button type="button" onClick={() => applyFormat('formatBlock', 'H3')} className="px-2.5 py-1 text-xs font-semibold rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">H2</button>
-                                <button type="button" onClick={() => applyFormat('bold')} className="px-2.5 py-1 text-xs font-bold rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">B</button>
-                                <button type="button" onClick={() => applyFormat('italic')} className="px-2.5 py-1 text-xs italic rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">I</button>
-                                <button type="button" onClick={() => applyFormat('insertUnorderedList')} className="px-2.5 py-1 text-xs rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">• List</button>
+                                <button type="button" onClick={() => applyFormat('formatBlock', 'H2')} className={`${fmtBtnClass(activeFormats.h1)} font-bold`}>H1</button>
+                                <button type="button" onClick={() => applyFormat('formatBlock', 'H3')} className={`${fmtBtnClass(activeFormats.h2)} font-semibold`}>H2</button>
+                                <button type="button" onClick={() => applyFormat('bold')} className={`${fmtBtnClass(activeFormats.bold)} font-bold`}>B</button>
+                                <button type="button" onClick={() => applyFormat('italic')} className={`${fmtBtnClass(activeFormats.italic)} italic`}>I</button>
+                                <button type="button" onClick={() => applyFormat('insertUnorderedList')} className={fmtBtnClass(activeFormats.list)}>• List</button>
                             </div>
                             <div
                                 ref={editorRef}
                                 contentEditable
                                 suppressContentEditableWarning
                                 onInput={(e) => setContent(e.currentTarget.innerHTML)}
+                                onKeyUp={updateActiveFormats}
+                                onMouseUp={updateActiveFormats}
                                 data-placeholder="What's happening on campus?"
-                                className="min-h-[200px] w-full px-1 py-2 bg-transparent text-base text-slate-900 dark:text-slate-100 focus:outline-none prose prose-sm dark:prose-invert max-w-none empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400"
+                                className="min-h-[200px] w-full px-1 py-2 bg-transparent text-base text-slate-900 dark:text-slate-100 focus:outline-none [&_h2]:text-xl [&_h2]:font-bold [&_h3]:text-lg [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400"
                             />
                         </div>
                     )}

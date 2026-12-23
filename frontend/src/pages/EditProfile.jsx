@@ -2,16 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import DepartmentSelect from '../components/DepartmentSelect';
-
-const isValidHttpUrl = (val) => {
-    if (!val.trim()) return true;
-    try {
-        const u = new URL(val.trim());
-        return u.protocol === 'http:' || u.protocol === 'https:';
-    } catch {
-        return false;
-    }
-};
+import { SEMESTERS } from '../constants/departments';
 
 export default function EditProfile() {
     const navigate = useNavigate();
@@ -19,28 +10,19 @@ export default function EditProfile() {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
 
-    const [email, setEmail] = useState('');
     const [fullName, setFullName] = useState('');
     const [department, setDepartment] = useState('Computer Science & Applications');
-    const [bio, setBio] = useState('');
-    const [linkedin, setLinkedin] = useState('');
-    const [instagram, setInstagram] = useState('');
-    const [twitter, setTwitter] = useState('');
-    const [website, setWebsite] = useState('');
+    const [studyYear, setStudyYear] = useState('1st Year');
+    const [semester, setSemester] = useState(1);
 
     useEffect(() => {
         const load = async () => {
             try {
                 const { data } = await api.get('/profile');
-                const stored = JSON.parse(localStorage.getItem('user') || '{}');
-                setEmail(data.email || stored.email || '');
                 setFullName(data.fullName || '');
                 setDepartment(data.department || 'Computer Science & Applications');
-                setBio(stored.bio || '');
-                setLinkedin(stored.linkedin || '');
-                setInstagram(stored.instagram || '');
-                setTwitter(stored.twitter || '');
-                setWebsite(stored.website || '');
+                setStudyYear(data.studyYear || '1st Year');
+                setSemester(data.semester || 1);
             } catch {
                 setError('Failed to load profile.');
             } finally {
@@ -57,21 +39,14 @@ export default function EditProfile() {
             setError('Display name is required.');
             return;
         }
-        if (
-            !isValidHttpUrl(linkedin) ||
-            !isValidHttpUrl(instagram) ||
-            !isValidHttpUrl(twitter) ||
-            !isValidHttpUrl(website)
-        ) {
-            setError('Social links must be valid http:// or https:// URLs.');
-            return;
-        }
 
         setSaving(true);
         try {
             const { data } = await api.put('/profile', {
                 fullName: fullName.trim(),
                 department,
+                studyYear,
+                semester: Number(semester),
             });
             const stored = JSON.parse(localStorage.getItem('user') || '{}');
             localStorage.setItem(
@@ -80,13 +55,11 @@ export default function EditProfile() {
                     ...stored,
                     fullName: data.fullName,
                     department: data.department,
-                    bio: bio.trim(),
-                    linkedin: linkedin.trim(),
-                    instagram: instagram.trim(),
-                    twitter: twitter.trim(),
-                    website: website.trim(),
+                    studyYear: data.studyYear,
+                    semester: data.semester,
                 })
             );
+            window.dispatchEvent(new Event('user-updated'));
             navigate('/profile');
         } catch {
             setError('Failed to update profile.');
@@ -124,91 +97,53 @@ export default function EditProfile() {
 
                 {loading ? (
                     <div className="p-4 space-y-4 animate-pulse">
-                        <div className="w-16 h-16 rounded-full bg-slate-200 dark:bg-slate-800" />
                         <div className="h-10 rounded-lg bg-slate-200 dark:bg-slate-800" />
                         <div className="h-10 rounded-lg bg-slate-200 dark:bg-slate-800" />
-                        <div className="h-24 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                        <div className="h-10 rounded-lg bg-slate-200 dark:bg-slate-800" />
                     </div>
                 ) : (
-                    <div className="p-4 space-y-5">
+                    <div className="p-4 space-y-4">
                         {error && (
                             <div className="p-3 text-xs bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 rounded-lg">
                                 {error}
                             </div>
                         )}
 
-                        {/* Identity */}
-                        <div className="space-y-3">
-                            <input
-                                type="text"
-                                required
-                                placeholder="Display Name"
-                                value={fullName}
-                                onChange={(e) => setFullName(e.target.value)}
-                                className={inputClass}
-                            />
-                            <DepartmentSelect
-                                value={department}
-                                onChange={(e) => setDepartment(e.target.value)}
-                                className={inputClass}
-                            />
-                        </div>
+                        <input
+                            type="text"
+                            required
+                            placeholder="Display Name"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            className={inputClass}
+                        />
 
-                        {/* Short Bio */}
-                        <div className="space-y-1">
-                            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                                <span>Bio</span>
-                                <span>{bio.length}/160</span>
-                            </div>
-                            <textarea
-                                rows={3}
-                                maxLength={160}
-                                placeholder="Write a short bio..."
-                                value={bio}
-                                onChange={(e) => setBio(e.target.value)}
-                                className={`${inputClass} resize-none`}
-                            />
-                        </div>
+                        <DepartmentSelect
+                            value={department}
+                            onChange={(e) => setDepartment(e.target.value)}
+                            className={inputClass}
+                        />
 
-                        {/* Contact & Social Links */}
-                        <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                                Contact &amp; Social Links
-                            </p>
-                            <input
-                                type="email"
-                                value={email}
-                                disabled
-                                className={`${inputClass} opacity-60 cursor-not-allowed`}
-                            />
-                            <input
-                                type="url"
-                                placeholder="LinkedIn URL (https://linkedin.com/in/...)"
-                                value={linkedin}
-                                onChange={(e) => setLinkedin(e.target.value)}
+                        <div className="grid grid-cols-2 gap-3">
+                            <select
+                                value={studyYear}
+                                onChange={(e) => setStudyYear(e.target.value)}
                                 className={inputClass}
-                            />
-                            <input
-                                type="url"
-                                placeholder="Instagram URL (https://instagram.com/...)"
-                                value={instagram}
-                                onChange={(e) => setInstagram(e.target.value)}
+                            >
+                                {['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((yr) => (
+                                    <option key={yr} value={yr}>{yr}</option>
+                                ))}
+                            </select>
+
+                            <select
+                                value={semester}
+                                onChange={(e) => setSemester(Number(e.target.value))}
                                 className={inputClass}
-                            />
-                            <input
-                                type="url"
-                                placeholder="Twitter / X URL (https://x.com/...)"
-                                value={twitter}
-                                onChange={(e) => setTwitter(e.target.value)}
-                                className={inputClass}
-                            />
-                            <input
-                                type="url"
-                                placeholder="Personal Website (https://...)"
-                                value={website}
-                                onChange={(e) => setWebsite(e.target.value)}
-                                className={inputClass}
-                            />
+                            >
+                                {SEMESTERS.map((sem) => (
+                                    <option key={sem} value={sem}>Semester {sem}</option>
+                                ))}
+                            </select>
                         </div>
                     </div>
                 )}
