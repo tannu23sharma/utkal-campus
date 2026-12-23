@@ -20,8 +20,21 @@ public class Comment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(unique = true, updatable = false)
+    private String publicId;
+
+    @PrePersist
+    private void ensurePublicId() {
+        if (this.publicId == null) {
+            this.publicId = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        }
+    }
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
+
+    @Column(columnDefinition = "TEXT")
+    private String mediaJson;
 
     @Column(nullable = true)
     private String replyToName;

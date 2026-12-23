@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ActionBar from './ActionBar';
 
 const TYPE_BADGES = {
     PYQ: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
@@ -9,6 +10,28 @@ const TYPE_BADGES = {
 export default function ResourceCard({ doc, onDelete }) {
     const [showMenu, setShowMenu] = useState(false);
     const [showViewer, setShowViewer] = useState(false);
+    const [liked, setLiked] = useState(() => {
+        const ids = JSON.parse(localStorage.getItem('likedResources') || '[]');
+        return ids.includes(doc.id);
+    });
+    const [bookmarked, setBookmarked] = useState(() => {
+        const ids = JSON.parse(localStorage.getItem('bookmarkedResources') || '[]');
+        return ids.includes(doc.id);
+    });
+
+    const toggleLike = () => {
+        const ids = JSON.parse(localStorage.getItem('likedResources') || '[]');
+        const next = liked ? ids.filter((x) => x !== doc.id) : [...ids, doc.id];
+        localStorage.setItem('likedResources', JSON.stringify(next));
+        setLiked(!liked);
+    };
+
+    const toggleBookmark = () => {
+        const ids = JSON.parse(localStorage.getItem('bookmarkedResources') || '[]');
+        const next = bookmarked ? ids.filter((x) => x !== doc.id) : [...ids, doc.id];
+        localStorage.setItem('bookmarkedResources', JSON.stringify(next));
+        setBookmarked(!bookmarked);
+    };
 
     const fileUrl = (doc.fileUrl || '').replace(/^https?:\/\/localhost:8080/, '');
     const isImage = /\.(png|jpe?g|webp|gif)$/i.test(fileUrl);
@@ -63,6 +86,20 @@ export default function ResourceCard({ doc, onDelete }) {
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                     {doc.subjectName}
                 </p>
+
+                <ActionBar
+                    liked={liked}
+                    likeCount={(doc.likeCount || 0) + (liked ? 1 : 0)}
+                    commentCount={doc.commentCount || 0}
+                    bookmarked={bookmarked}
+                    bookmarkCount={(doc.bookmarkCount || 0) + (bookmarked ? 1 : 0)}
+                    shareTitle={doc.title}
+                    shareText={doc.subjectName}
+                    shareUrl={`${window.location.origin}/resources`}
+                    onToggleLike={toggleLike}
+                    onComment={() => setShowViewer(true)}
+                    onToggleBookmark={toggleBookmark}
+                />
             </div>
 
             {/* In-app Document Viewer Modal */}

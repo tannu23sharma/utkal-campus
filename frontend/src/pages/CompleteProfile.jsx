@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import DepartmentSelect from '../components/DepartmentSelect';
 import ThemeToggle from '../components/ThemeToggle';
-import {SEMESTERS} from "../constants/departments.js";
 
 export default function CompleteProfile() {
     const navigate = useNavigate();
@@ -11,21 +10,29 @@ export default function CompleteProfile() {
 
     const [fullName, setFullName] = useState(storedUser.fullName || '');
     const [department, setDepartment] = useState('Computer Science & Applications');
-    const [studyYear, setStudyYear] = useState('1st Year');
-    const [semester, setSemester] = useState(1);
+    const [course, setCourse] = useState('');
+    const [startingYear, setStartingYear] = useState('');
+    const [passingOutYear, setPassingOutYear] = useState('');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        const start = startingYear ? Number(startingYear) : null;
+        const end = passingOutYear ? Number(passingOutYear) : null;
+        if (start && end && end < start) {
+            setError('Year of Passing Out must be greater than or equal to Starting Year.');
+            return;
+        }
         setSaving(true);
         setError('');
         try {
             const { data } = await api.put('/profile', {
                 fullName,
                 department,
-                studyYear,
-                semester: Number(semester),
+                course: course.trim() || null,
+                startingYear: start,
+                passingOutYear: end,
             });
 
             localStorage.setItem(
@@ -34,12 +41,13 @@ export default function CompleteProfile() {
                     ...storedUser,
                     fullName: data.fullName,
                     department: data.department,
-                    studyYear: data.studyYear,
-                    semester: data.semester,
+                    course: data.course,
+                    startingYear: data.startingYear,
+                    passingOutYear: data.passingOutYear,
                     profileCompleted: true,
                 })
             );
-            navigate('/');
+            navigate('/', { replace: true });
         } catch {
             setError('Could not save your details. Please try again.');
         } finally {
@@ -59,7 +67,7 @@ export default function CompleteProfile() {
                             Complete Your Profile
                         </h1>
                         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                            Tell us your Utkal University department and semester
+                            Tell us your Utkal University department and course details
                         </p>
                     </div>
                     <ThemeToggle />
@@ -96,30 +104,46 @@ export default function CompleteProfile() {
                         />
                     </div>
                     <div>
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Study Year</label>
-                        <select
-                            value={studyYear}
-                            onChange={(e) => setStudyYear(e.target.value)}
-                            className={inputClass}
-                        >
-                            {['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((yr) => (
-                                <option key={yr} value={yr}>{yr}</option>
-                            ))}
-                        </select>
-                    </div>
-                    <div>
                         <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                            Current Semester
+                            Course
                         </label>
-                        <select
-                            value={semester}
-                            onChange={(e) => setSemester(e.target.value)}
+                        <input
+                            type="text"
+                            placeholder="Course"
+                            value={course}
+                            onChange={(e) => setCourse(e.target.value)}
                             className={inputClass}
-                        >
-                            {SEMESTERS.map((sem) => (
-                                <option key={sem} value={sem}>Semester {sem}</option>
-                            ))}
-                        </select>
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                                Starting Year
+                            </label>
+                            <input
+                                type="number"
+                                placeholder="2024"
+                                min={1950}
+                                max={2100}
+                                value={startingYear}
+                                onChange={(e) => setStartingYear(e.target.value)}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                                Year of Passing Out
+                            </label>
+                            <input
+                                type="number"
+                                placeholder="2028"
+                                min={1950}
+                                max={2100}
+                                value={passingOutYear}
+                                onChange={(e) => setPassingOutYear(e.target.value)}
+                                className={inputClass}
+                            />
+                        </div>
                     </div>
 
                     <button

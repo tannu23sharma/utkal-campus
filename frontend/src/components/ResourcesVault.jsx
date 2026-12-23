@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { FolderLinearIcon } from '@solar-icons/react';
+import ConfirmModal from './ConfirmModal';
 import api from '../api/axios';
 import ResourceCard from './ResourceCard';
 import { ResourcesSkeleton } from './Skeletons';
@@ -9,7 +11,13 @@ const CATEGORY_LABELS = {
     SYLLABUS: 'Syllabus & Lecture Materials',
 };
 
-export default function ResourcesVault() {
+function truncateMiddle(label, maxChars = 16) {
+    if (!label || label.length <= maxChars) return label;
+    const keep = Math.floor((maxChars - 3) / 2);
+    return `${label.slice(0, keep)}...${label.slice(-keep)}`;
+}
+
+export default function ResourcesVault({ searchQuery = '' }) {
     const [resources, setResources] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -37,21 +45,46 @@ export default function ResourcesVault() {
         fetchResources();
     }, []);
 
-    const handleDelete = async (id) => {
-        if (!window.confirm('Delete this document?')) return;
-        await api.delete(`/resources/${id}`);
-        setResources((prev) => prev.filter((r) => r.id !== id));
+    const [pendingDeleteId, setPendingDeleteId] = useState(null);
+    const [deleting, setDeleting] = useState(false);
+
+    const handleDelete = (id) => {
+        setPendingDeleteId(id);
+    };
+
+    const confirmDelete = async () => {
+        if (!pendingDeleteId) return;
+        setDeleting(true);
+        try {
+            await api.delete(`/resources/${pendingDeleteId}`);
+            setResources((prev) => prev.filter((r) => r.id !== pendingDeleteId));
+            setPendingDeleteId(null);
+        } finally {
+            setDeleting(false);
+        }
     };
 
     // Derived folder levels
+    const filteredResources = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return resources;
+        return resources.filter(
+            (r) =>
+                (r.title || '').toLowerCase().includes(q) ||
+                (r.department || '').toLowerCase().includes(q) ||
+                (r.subjectName || '').toLowerCase().includes(q) ||
+                (r.academicYear || '').toLowerCase().includes(q)
+        );
+    }, [resources, searchQuery]);
+
     const departments = useMemo(() => {
         const map = {};
-        resources.forEach((r) => {
+        filteredResources.forEach((r) => {
             const dept = r.department || 'General';
             map[dept] = (map[dept] || 0) + 1;
         });
         return Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
-    }, [resources]);
+    }, [filteredResources]);
 
     const academicYears = useMemo(() => {
         if (!selectedDept) return [];
@@ -82,32 +115,30 @@ export default function ResourcesVault() {
     }, [resources, selectedDept, selectedYear]);
 
     const subjects = useMemo(() => {
-        if (!selectedDept || !selectedYear || !selectedSem) return [];
+        if (!selectedDept || !selectedYear) return [];
         const map = {};
         resources
             .filter(
                 (r) =>
                     (r.department || 'General') === selectedDept &&
-                    (r.academicYear?.trim() || 'Unspecified Year') === selectedYear &&
-                    (r.semester ? `Semester ${r.semester}` : 'General') === selectedSem
+                    (r.academicYear?.trim() || 'Unspecified Year') === selectedYear
             )
             .forEach((r) => {
                 const subj = (r.subjectName || 'General').trim();
                 map[subj] = (map[subj] || 0) + 1;
             });
         return Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
-    }, [resources, selectedDept, selectedYear, selectedSem]);
+    }, [resources, selectedDept, selectedYear]);
 
     const subjectResources = useMemo(() => {
-        if (!selectedDept || !selectedYear || !selectedSem || !selectedSubject) return [];
+        if (!selectedDept || !selectedYear || !selectedSubject) return [];
         return resources.filter(
             (r) =>
                 (r.department || 'General') === selectedDept &&
                 (r.academicYear?.trim() || 'Unspecified Year') === selectedYear &&
-                (r.semester ? `Semester ${r.semester}` : 'General') === selectedSem &&
                 (r.subjectName || 'General').trim() === selectedSubject
         );
-    }, [resources, selectedDept, selectedYear, selectedSem, selectedSubject]);
+    }, [resources, selectedDept, selectedYear, selectedSubject]);
 
     const groupedByType = useMemo(() => {
         return subjectResources.reduce((acc, doc) => {
@@ -139,11 +170,11 @@ export default function ResourcesVault() {
     return (
         <div className="space-y-4">
             {/* Breadcrumb Navigation */}
-            <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <nav aria-label="Breadcrumb" className="flex items-center flex-nowrap min-w-0 overflow-hidden gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <button
                     type="button"
                     onClick={() => resetToLevel(0)}
-                    className={`hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+                    className={`shrink-0 hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
                         !selectedDept ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
                     }`}
                 >
@@ -151,51 +182,45 @@ export default function ResourcesVault() {
                 </button>
                 {selectedDept && (
                     <>
-                        <span>/</span>
+                        <span className="shrink-0">/</span>
                         <button
                             type="button"
                             onClick={() => resetToLevel(1)}
-                            className={`hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+                            title={selectedDept}
+                            aria-label={selectedDept}
+                            className={`min-w-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
                                 !selectedYear ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
                             }`}
                         >
-                            {selectedDept}
+                            {truncateMiddle(selectedDept, 16)}
                         </button>
                     </>
                 )}
                 {selectedYear && (
                     <>
-                        <span>/</span>
+                        <span className="shrink-0">/</span>
                         <button
                             type="button"
                             onClick={() => resetToLevel(2)}
-                            className={`hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-                                !selectedSem ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
-                            }`}
-                        >
-                            {selectedYear}
-                        </button>
-                    </>
-                )}
-                {selectedSem && (
-                    <>
-                        <span>/</span>
-                        <button
-                            type="button"
-                            onClick={() => resetToLevel(3)}
-                            className={`hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+                            title={selectedYear}
+                            aria-label={selectedYear}
+                            className={`shrink-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
                                 !selectedSubject ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
                             }`}
                         >
-                            {selectedSem}
+                            {truncateMiddle(selectedYear, 12)}
                         </button>
                     </>
                 )}
                 {selectedSubject && (
                     <>
-                        <span>/</span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {selectedSubject}
+                        <span className="shrink-0">/</span>
+                        <span
+                            title={selectedSubject}
+                            aria-label={selectedSubject}
+                            className="min-w-0 whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100"
+                        >
+                            {truncateMiddle(selectedSubject, 18)}
                         </span>
                     </>
                 )}
@@ -224,9 +249,7 @@ export default function ResourcesVault() {
                             className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
                         >
                             <div className="flex items-center gap-3 min-w-0">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0">
-                                    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-                                </svg>
+                                <FolderLinearIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                                 <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                                     {dept}
                                 </span>
@@ -238,46 +261,29 @@ export default function ResourcesVault() {
                     ))}
                 </div>
             ) : !selectedYear ? (
-                /* Level 2: Academic Years (Timeline-style) */
-                <div className="relative pl-5 space-y-2 border-l-2 border-indigo-200 dark:border-indigo-900 ml-2">
+                /* Level 2: Academic Years (Folder-style) */
+                <div className="space-y-1">
                     {academicYears.map(([yr]) => (
                         <button
                             key={yr}
                             type="button"
                             onClick={() => setSelectedYear(yr)}
-                            className="relative w-full flex items-center justify-between py-3 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
-                        >
-                            <span className="absolute -left-[27px] w-3 h-3 rounded-full bg-indigo-600 ring-4 ring-slate-50 dark:ring-slate-950" />
-                            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                {yr}
-                            </span>
-                            <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300">
-                                ›
-                            </span>
-                        </button>
-                    ))}
-                </div>
-            ) : !selectedSem ? (
-                /* Level 3: Semesters */
-                <div className="space-y-1">
-                    {semesters.map(([sem]) => (
-                        <button
-                            key={sem}
-                            type="button"
-                            onClick={() => setSelectedSem(sem)}
                             className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
                         >
-                            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                {sem}
-                            </span>
-                            <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <FolderLinearIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {yr}
+                                </span>
+                            </div>
+                            <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0">
                                 ›
                             </span>
                         </button>
                     ))}
                 </div>
             ) : !selectedSubject ? (
-                /* Level 4: Subjects */
+                /* Level 3: Subjects */
                 <div className="space-y-1">
                     {subjects.map(([subj]) => (
                         <button
@@ -316,6 +322,17 @@ export default function ResourcesVault() {
                     ))}
                 </div>
             )}
+            <ConfirmModal
+                isOpen={Boolean(pendingDeleteId)}
+                title="Delete this document?"
+                message="This action cannot be undone."
+                cancelLabel="Keep document"
+                confirmLabel="Delete document"
+                destructive
+                loading={deleting}
+                onCancel={() => setPendingDeleteId(null)}
+                onConfirm={confirmDelete}
+            />
         </div>
     );
 }

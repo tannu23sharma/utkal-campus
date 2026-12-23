@@ -1,9 +1,10 @@
 package com.utkalcampus.backend.dto;
 
-import jakarta.validation.constraints.NotBlank;
+import java.util.List;
 
 public record CreateCommentRequest(
-        @NotBlank String content,
-        Long parentCommentId
+        String content,
+        Long parentCommentId,
+        List<MediaAttachment> media
 ) {
 }

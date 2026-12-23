@@ -1,7 +1,7 @@
 function Bone({ className = '' }) {
     return (
         <div
-            className={`animate-pulse rounded-md bg-slate-200 dark:bg-slate-800/80 ${className}`}
+            className={`motion-safe:animate-pulse rounded-md bg-slate-200 dark:bg-slate-800/80 ${className}`}
         />
     );
 }
@@ -10,8 +10,8 @@ export function PostListSkeleton({ count = 4 }) {
     return (
         <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
             {Array.from({ length: count }).map((_, i) => (
-                <div key={i} className="py-4 px-2 sm:px-3 flex gap-3">
-                    <Bone className="w-10 h-10 rounded-full shrink-0" />
+                <div key={i} className="py-3 px-2 sm:px-3 flex gap-2.5">
+                    <Bone className="w-9 h-9 rounded-full shrink-0" />
                     <div className="flex-1 min-w-0 space-y-2.5">
                         <div className="flex items-center gap-2">
                             <Bone className="h-3.5 w-28" />
@@ -37,9 +37,9 @@ export function PostListSkeleton({ count = 4 }) {
 
 export function AnnouncementsSkeleton({ count = 4 }) {
     return (
-        <div className="divide-y divide-slate-200 dark:divide-slate-800">
+        <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
             {Array.from({ length: count }).map((_, i) => (
-                <div key={i} className="py-4 px-2 space-y-2">
+                <div key={i} className="py-3 px-2 sm:px-3 space-y-1.5">
                     <div className="flex items-center justify-between">
                         <Bone className="h-3 w-28" />
                         <Bone className="h-3 w-12" />

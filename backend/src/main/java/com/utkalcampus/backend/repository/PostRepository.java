@@ -34,4 +34,5 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             @Param("since")LocalDateTime since
             );
     List<Post> findByAuthorIdOrderByCreatedAtDesc(Long authorId);
+    java.util.Optional<Post> findByPublicId(String publicId);
 }

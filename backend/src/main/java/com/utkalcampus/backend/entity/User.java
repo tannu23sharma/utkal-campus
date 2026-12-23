@@ -22,6 +22,9 @@ public class User {
     @Column(nullable = false)
     private String fullName;
 
+    @Column(unique = true)
+    private String username;
+
     @Column(nullable = false, unique = true)
     private String email;
 
@@ -29,8 +32,18 @@ public class User {
     private String password;
 
     private String department;
-    private String studyYear;
-    private Integer semester;
+    private String course;
+    private Integer startingYear;
+    private Integer passingOutYear;
+
+    @Column(length = 160)
+    private String bio;
+
+    @Column(columnDefinition = "TEXT")
+    private String profilePictureUrl;
+
+    @Column(columnDefinition = "TEXT")
+    private String bannerImageUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -38,6 +51,8 @@ public class User {
 
     @CreationTimestamp
     private LocalDateTime createdAt;
+
+    private LocalDateTime nameChangedAt;
 
     @Builder.Default
     @Column(nullable = false)

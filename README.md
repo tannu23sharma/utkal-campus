@@ -1,45 +1,23 @@
-# Utkal Campus — Frontend Web App
+# Utkal Campus
 
-React + Tailwind CSS web interface for **Utkal Campus**, built for students of Utkal University (Vani Vihar, Bhubaneswar).
+A mobile-first campus community platform for Utkal University students—posts, announcements, study resources, and lost & found.
 
-## Tech Stack
-* **React 19** + **Vite**
-* **Tailwind CSS v4** (with persistent Light & Dark mode)
-* **React Router** (Protected routes + Google onboarding redirect)
-* **Axios** (with automatic JWT request interceptor)
-* **@react-oauth/google** (Google Sign-In integration)
+## Quick Start
 
-## Features Implemented
-* **Authentication & Onboarding:** Login, Registration, Google OAuth button, and post-Google profile completion (`Full Name`, `Department`, `Semester 1–10`).
-* **Campus Feed:** Global vs. Department feed switcher, category tabs (`All`, `Announcements`, `Questions`, `Lost & Found`), live keyword search, date filters (`All Time`, `Past Week`, `Past Month`), inline post editing, Lost & Found photo previews + resolution toggle, likes, and nested comment chains (`Replier -> Target`).
-* **Resources Vault:** Top search bar, filters across all 33 Utkal University departments/programmes, document types (`PYQ`, `Notes`, `Syllabus`), and semesters (`1–10`).
-* **Notifications & Profile:** Navbar notification bell with unread count badge, editable student profile with unique `UTK-XXXXXX` Campus ID, personal post/upload history, and Dark Mode toggle.
-
----
-
-## Local Setup Guide
-
-### 1. Prerequisites
-* **Node.js 18+** and **npm**
-* Backend API running locally on **`http://localhost:8080`**
-
-### 2. Install Dependencies
 ```bash
-npm install
+npm run build
+npm run backend:dev
+npm --prefix frontend run preview -- --port 6000 --host
+./seed.sh
 ```
 
-### 3. Configure Environment Variables
-1. Copy `.env.example` to `.env` in the root of the frontend folder:
-```bash
-cp .env.example .env
-```
-2. Add your Google OAuth Client ID (must match `google.client-id` in the backend):
-```env
-VITE_GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_https://googleusercontent.com
-```
+## Documentation
 
-### 4. Start the Development Server
-```bash
-npm run dev
-```
-Open **`http://localhost:5173`** in your browser. *(Make sure `http://localhost:5173` is listed under **Authorized JavaScript origins** in Google Cloud Console.)*
+| Looking for... | Open |
+|---|---|
+| Folder structure, routing & `publicId` | [docs/architecture.md](docs/architecture.md) |
+| UI aesthetic, Solar Icons & mobile rules | [docs/design-system.md](docs/design-system.md) |
+| Schema, indexes & RLS policies | [docs/database-and-rls.md](docs/database-and-rls.md) |
+| RBAC, sanitization & privacy rules | [docs/security-and-rbac.md](docs/security-and-rbac.md) |
+| Backend endpoints & payloads | [docs/api-reference.md](docs/api-reference.md) |
+| Environment setup & deployment | [docs/deployment.md](docs/deployment.md) |

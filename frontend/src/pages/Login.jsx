@@ -7,12 +7,13 @@ import ThemeToggle from '../components/ThemeToggle';
 const DEV_ACCOUNTS = [
     {
         id: 'dev-bironchi',
-        name: 'Bironchi Kulesika',
+        name: 'Biranchi Kulesika',
         email: 'bironchi.kulesika@utkal.ac.in',
         password: 'password123',
         department: 'Computer Science & Applications',
-        studyYear: '2nd Year',
-        semester: 3,
+        course: 'MCA',
+        startingYear: 2024,
+        passingOutYear: 2026,
     },
     {
         id: 'dev-tanu',
@@ -20,8 +21,9 @@ const DEV_ACCOUNTS = [
         email: 'tanu.sharma@utkal.ac.in',
         password: 'password123',
         department: 'Computer Science & Applications',
-        studyYear: '2nd Year',
-        semester: 3,
+        course: 'MCA',
+        startingYear: 2024,
+        passingOutYear: 2026,
     },
 ];
 
@@ -38,7 +40,7 @@ export default function Login() {
             const { data } = await api.post('/auth/login', { email, password });
             localStorage.setItem('token', data.token);
             localStorage.setItem('user', JSON.stringify(data));
-            navigate('/');
+            navigate('/', { replace: true });
         } catch (err) {
             setError(err.response?.data?.error || 'Invalid email or password');
         }
@@ -53,7 +55,7 @@ export default function Login() {
             });
             localStorage.setItem('token', data.token);
             localStorage.setItem('user', JSON.stringify(data));
-            navigate('/');
+            navigate('/', { replace: true });
         } catch (err) {
             // If account doesn't exist in Supabase yet (401), auto-register it once
             if (err.response?.status === 401) {
@@ -63,12 +65,13 @@ export default function Login() {
                         email: account.email,
                         password: account.password,
                         department: account.department,
-                        studyYear: account.studyYear,
-                        semester: account.semester,
+                        course: account.course,
+                        startingYear: account.startingYear,
+                        passingOutYear: account.passingOutYear,
                     });
                     localStorage.setItem('token', data.token);
                     localStorage.setItem('user', JSON.stringify(data));
-                    navigate('/');
+                    navigate('/', { replace: true });
                     return;
                 } catch (regErr) {
                     setError(regErr.response?.data?.error || 'Could not auto-create dev account');
@@ -90,7 +93,7 @@ export default function Login() {
             localStorage.setItem(
                 'user', JSON.stringify(data)
             );
-            navigate('/');
+            navigate('/', { replace: true });
         } catch (err) {
             setError(err.response?.data?.error || 'Google login failed');
         }

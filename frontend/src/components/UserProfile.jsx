@@ -1,14 +1,24 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
+import { AltArrowLeftLinearIcon, SettingsLinearIcon as SettingsIcon } from '@solar-icons/react';
+import { useSmartBack } from '../utils/useSmartBack';
 import api from '../api/axios';
 import PostCard from './PostCard';
 import ResourceCard from './ResourceCard';
+import ConfirmModal from './ConfirmModal';
 import { ProfileSkeleton } from './Skeletons';
 
 const ImageGalleryModal = lazy(() => import('./ImageGalleryModal'));
 
 export default function UserProfile() {
     const navigate = useNavigate();
+    const { userId, username } = useParams();
+    const cleanUsername = username ? (username.startsWith('@') ? username.slice(1) : username) : null;
+    const goBack = useSmartBack('/');
+    const [myUserId, setMyUserId] = useState(() => {
+        const stored = JSON.parse(localStorage.getItem('user') || '{}');
+        return stored.id || null;
+    });
     const [profile, setProfile] = useState(null);
     const [bookmarkedPosts, setBookmarkedPosts] = useState([]);
     const [activityPosts, setActivityPosts] = useState([]);
@@ -24,29 +34,51 @@ export default function UserProfile() {
         return stored.bannerImageUrl || '';
     });
     const [galleryModal, setGalleryModal] = useState(null); // null | 'avatar' | 'banner'
+    const [error, setError] = useState(null);
 
     const fetchProfile = async () => {
         setLoading(true);
+        setError(null);
         try {
-            const { data } = await api.get('/profile');
+            const endpoint = cleanUsername
+                ? `/profile/by-username/${encodeURIComponent(cleanUsername)}`
+                : userId
+                  ? `/profile/${userId}`
+                  : '/profile';
+            const { data } = await api.get(endpoint);
             setProfile(data);
+            if (!userId && !cleanUsername && data?.id) {
+                setMyUserId(data.id);
+                const stored = JSON.parse(localStorage.getItem('user') || '{}');
+                localStorage.setItem('user', JSON.stringify({ ...stored, id: data.id, username: data.username || stored.username }));
+            } else if ((userId || cleanUsername) && !myUserId) {
+                api.get('/profile').then(({ data: me }) => {
+                    if (me?.id) {
+                        setMyUserId(me.id);
+                        const stored = JSON.parse(localStorage.getItem('user') || '{}');
+                        localStorage.setItem('user', JSON.stringify({ ...stored, id: me.id, username: me.username || stored.username }));
+                    }
+                }).catch(() => {});
+            }
+            if (!userId && avatarPreview && !data.profilePictureUrl) {
+                api.put('/profile/media', { profilePictureUrl: avatarPreview }).catch(() => {});
+            }
+            if (!userId && bannerPreview && !data.bannerImageUrl) {
+                api.put('/profile/media', { bannerImageUrl: bannerPreview }).catch(() => {});
+            }
 
             const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
-            const { data: allPosts } = await api.get('/posts', { params: { visibility: 'GLOBAL' } });
-            setBookmarkedPosts(savedIds.length > 0 ? allPosts.filter((p) => savedIds.includes(p.id)) : []);
+            if (!userId && !cleanUsername && savedIds.length > 0) {
+                const { data: allPosts } = await api.get('/posts', { params: { visibility: 'GLOBAL' } });
+                setBookmarkedPosts(allPosts.filter((p) => savedIds.includes(p.id)));
+            } else {
+                setBookmarkedPosts([]);
+            }
 
-            // Aggregate liked + commented posts (deduplicated)
-            const commentedIds = JSON.parse(localStorage.getItem('commentedPosts') || '[]');
-            const activityMap = new Map();
-            allPosts.forEach((p) => {
-                const acts = [];
-                if (p.likedByCurrentUser) acts.push('Liked');
-                if (commentedIds.includes(p.id)) acts.push('Commented');
-                if (acts.length > 0) {
-                    activityMap.set(p.id, { ...p, activities: acts });
-                }
-            });
-            setActivityPosts(Array.from(activityMap.values()));
+            const { data: actData } = await api.get('/profile/activity');
+            setActivityPosts(Array.isArray(actData) ? actData : []);
+        } catch (err) {
+            setError(err?.response?.status === 404 ? 'User not found.' : 'Failed to load profile.');
         } finally {
             setLoading(false);
         }
@@ -54,7 +86,7 @@ export default function UserProfile() {
 
     useEffect(() => {
         fetchProfile();
-    }, []);
+    }, [userId, cleanUsername]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleToggleLike = async (postId) => {
         const { data } = await api.post(`/posts/${postId}/like`);
@@ -74,57 +106,99 @@ export default function UserProfile() {
         }));
     };
 
-    const handleDeletePost = async (postId) => {
-        if (!window.confirm('Delete this post?')) return;
-        await api.delete(`/posts/${postId}`);
-        setProfile((prev) => ({
-            ...prev,
-            myPosts: prev.myPosts.filter((p) => p.id !== postId),
-        }));
+    const [pendingDelete, setPendingDelete] = useState(null); // { type: 'post' | 'resource', id }
+    const [deleting, setDeleting] = useState(false);
+
+    const handleDeletePost = (postId) => {
+        setPendingDelete({ type: 'post', id: postId });
     };
 
-    const handleDeleteResource = async (resId) => {
-        if (!window.confirm('Delete this uploaded document?')) return;
-        await api.delete(`/resources/${resId}`);
-        setProfile((prev) => ({
-            ...prev,
-            myResources: prev.myResources.filter((r) => r.id !== resId),
-        }));
+    const handleDeleteResource = (resId) => {
+        setPendingDelete({ type: 'resource', id: resId });
+    };
+
+    const confirmPendingDelete = async () => {
+        if (!pendingDelete) return;
+        setDeleting(true);
+        try {
+            if (pendingDelete.type === 'post') {
+                await api.delete(`/posts/${pendingDelete.id}`);
+                setProfile((prev) => ({
+                    ...prev,
+                    myPosts: prev.myPosts.filter((p) => p.id !== pendingDelete.id),
+                }));
+            } else {
+                await api.delete(`/resources/${pendingDelete.id}`);
+                setProfile((prev) => ({
+                    ...prev,
+                    myResources: prev.myResources.filter((r) => r.id !== pendingDelete.id),
+                }));
+            }
+            setPendingDelete(null);
+        } finally {
+            setDeleting(false);
+        }
     };
 
     if (loading) {
         return <ProfileSkeleton />;
     }
 
-    if (!profile) return null;
+    if (error || !profile) {
+        return (
+            <div className="py-12 text-center space-y-3">
+                <p className="text-sm text-[var(--text-muted)]">{error || 'User not found.'}</p>
+                <button
+                    type="button"
+                    onClick={fetchProfile}
+                    className="px-4 py-1.5 rounded-full text-xs font-medium bg-[var(--surface-muted)] text-[var(--text-primary)] hover:opacity-80 transition"
+                >
+                    Retry
+                </button>
+            </div>
+        );
+    }
 
     const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-    const isOwnProfile = !storedUser.email || !profile?.email || storedUser.email === profile.email;
+    const isOwnProfile = (!userId && !cleanUsername) || (Boolean(myUserId) && Boolean(profile?.id) && String(myUserId) === String(profile.id));
+    const displayedAvatar = isOwnProfile ? avatarPreview : (profile?.profilePictureUrl || '');
+    const displayedBanner = isOwnProfile ? bannerPreview : (profile?.bannerImageUrl || '');
 
-    const persistUserImage = (field, value) => {
+    const persistUserImage = async (field, value) => {
         const stored = JSON.parse(localStorage.getItem('user') || '{}');
         const updated = { ...stored, [field]: value || undefined };
         if (!value) delete updated[field];
         localStorage.setItem('user', JSON.stringify(updated));
         window.dispatchEvent(new Event('user-updated'));
+        try {
+            await api.put('/profile/media', { [field]: value || '' });
+        } catch {
+            // Keep local preview if offline
+        }
     };
     return (
         <div className="space-y-5">
             {/* Profile Header */}
             <div className="space-y-2">
                 <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label="View background image"
-                    onClick={() => setGalleryModal('banner')}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') setGalleryModal('banner');
-                    }}
-                    className="relative -mx-3 sm:-mx-4 -mt-4 sm:-mt-8 h-28 bg-slate-200 dark:bg-slate-800/80 cursor-pointer overflow-hidden group"
+                    role={isOwnProfile ? 'button' : undefined}
+                    tabIndex={isOwnProfile ? 0 : undefined}
+                    aria-label={isOwnProfile ? 'View background image' : undefined}
+                    onClick={isOwnProfile ? () => setGalleryModal('banner') : undefined}
+                    onKeyDown={
+                        isOwnProfile
+                            ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') setGalleryModal('banner');
+                              }
+                            : undefined
+                    }
+                    className={`relative -mx-3 sm:-mx-4 -mt-4 sm:-mt-8 h-28 bg-slate-200 dark:bg-slate-800/80 overflow-hidden group ${
+                        isOwnProfile ? 'cursor-pointer' : ''
+                    }`}
                 >
-                    {bannerPreview && (
+                    {displayedBanner && (
                         <img
-                            src={bannerPreview}
+                            src={displayedBanner}
                             alt="Profile background"
                             className="w-full h-full object-cover"
                         />
@@ -133,28 +207,60 @@ export default function UserProfile() {
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
-                            window.history.length > 1 ? navigate(-1) : navigate('/');
+                            (userId || cleanUsername) ? goBack() : navigate('/', { replace: true });
+                        }}
+                        aria-label="Back"
+                        className="absolute top-3 left-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
+                    >
+                        <AltArrowLeftLinearIcon className="w-5 h-5" />
+                    </button>
+                    {isOwnProfile && (
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                navigate('/me/settings');
+                            }}
+                            aria-label="Settings and privacy"
+                            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
+                        >
+                            <SettingsIcon className="w-5 h-5" />
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            (userId || cleanUsername) ? goBack() : navigate('/', { replace: true });
                         }}
                         aria-label="Back"
                         className="absolute top-3 left-3 p-2 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-sm transition"
                     >
-                        <svg xmlns="http://w3.org" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                            <path d="m15 18-6-6 6-6" />
-                        </svg>
+                        <AltArrowLeftLinearIcon className="w-5 h-5" />
                     </button>
                 </div>
 
                 <div className="px-3 -mt-10 flex items-end justify-between gap-3">
                     <div className="flex items-end gap-3 min-w-0">
-                        <button
-                            type="button"
-                            onClick={() => setGalleryModal('avatar')}
-                            aria-label="View profile photo"
-                            className="relative rounded-full focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shrink-0"
+                        <div
+                            role={isOwnProfile ? 'button' : undefined}
+                            tabIndex={isOwnProfile ? 0 : undefined}
+                            aria-label={isOwnProfile ? 'View profile photo' : undefined}
+                            onClick={isOwnProfile ? () => setGalleryModal('avatar') : undefined}
+                            onKeyDown={
+                                isOwnProfile
+                                    ? (e) => {
+                                          if (e.key === 'Enter' || e.key === ' ') setGalleryModal('avatar');
+                                      }
+                                    : undefined
+                            }
+                            className={`relative rounded-full shrink-0 ${
+                                isOwnProfile ? 'focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer' : ''
+                            }`}
                         >
-                            {avatarPreview && JSON.parse(localStorage.getItem('userPrivacy') || '{"showPhoto":true}').showPhoto ? (
+                            {displayedAvatar && (!isOwnProfile || JSON.parse(localStorage.getItem('userPrivacy') || '{"showPhoto":true}').showPhoto) ? (
                                 <img
-                                    src={avatarPreview}
+                                    src={displayedAvatar}
                                     alt={profile.fullName}
                                     className="w-20 h-20 rounded-full object-cover border-4 border-slate-50 dark:border-slate-950"
                                 />
@@ -163,39 +269,43 @@ export default function UserProfile() {
                                     {(profile.fullName || 'S').charAt(0).toUpperCase()}
                                 </div>
                             )}
-                        </button>
+                        </div>
                     </div>
-                    <button
-                        onClick={() => navigate('/profile/edit')}
-                        aria-label="Edit Profile"
-                        title="Edit Profile"
-                        className="px-4 py-1.5 rounded-full border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
-                    >
-                        Edit Profile
-                    </button>
+                    {isOwnProfile && (
+                        <button
+                            onClick={() => navigate('/me/profile/edit')}
+                            aria-label="Edit Profile"
+                            title="Edit Profile"
+                            className="px-4 py-1.5 rounded-full border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                        >
+                            Edit Profile
+                        </button>
+                    )}
                 </div>
 
                 <div className="px-3 pt-1 space-y-1">
                     <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
                         {profile.fullName}
                     </h2>
-                    {JSON.parse(localStorage.getItem('userPrivacy') || '{"showEmail":true}').showEmail && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                            {profile.email}
+                    {profile.bio && (
+                        <p className="pt-0.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                            {profile.bio}
                         </p>
                     )}
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                        <span>{profile.department || 'Department not set'}</span>
-                        {profile.studyYear && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                        {profile.course && (
                             <>
-                                <span>•</span>
-                                <span>{profile.studyYear}</span>
+                                <span>{profile.course}</span>
+                                <span>·</span>
                             </>
                         )}
-                        {profile.semester && (
+                        <span>{profile.department || 'Department not set'}</span>
+                        {(profile.startingYear || profile.passingOutYear) && (
                             <>
-                                <span>•</span>
-                                <span>Semester {profile.semester}</span>
+                                <span>·</span>
+                                <span>
+                                    {profile.startingYear || '?'}–{profile.passingOutYear || '?'}
+                                </span>
                             </>
                         )}
                     </div>
@@ -264,18 +374,114 @@ export default function UserProfile() {
                         No activity yet.
                     </div>
                 ) : (
-                    <div className="space-y-2">
-                        {activityPosts.map((post) => (
-                            <div key={post.id}>
-                                <PostCard
-                                    post={post}
-                                    onToggleLike={() => handleToggleLike(post.id)}
-                                    onResolve={() => handleResolvePost(post.id)}
-                                    onDelete={() => handleDeletePost(post.id)}
-                                    onPostUpdated={fetchProfile}
-                                    onCommentAdded={fetchProfile}
-                                    onCommentDeleted={fetchProfile}
-                                />
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                        {activityPosts.map((act) => (
+                            <div key={act.id} className="py-4 px-3 space-y-0">
+                                {/* 1. Main Post */}
+                                {act.post ? (
+                                    <div
+                                        onClick={() => navigate(`/posts/${act.post.id}`)}
+                                        className="flex gap-3 cursor-pointer"
+                                    >
+                                        <div className="flex flex-col items-center shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.post.authorId) navigate(`/profile/${act.post.authorId}`);
+                                                }}
+                                                className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center"
+                                            >
+                                                {(act.post.authorName || 'U').charAt(0).toUpperCase()}
+                                            </button>
+                                            <div className="w-px flex-1 bg-slate-200 dark:bg-slate-800 my-1 min-h-[14px]" />
+                                        </div>
+                                        <div className="min-w-0 flex-1 pb-2">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.post.authorId) navigate(`/profile/${act.post.authorId}`);
+                                                }}
+                                                className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:underline"
+                                            >
+                                                {act.post.authorName}
+                                            </button>
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                                                {act.post.title || act.post.content}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="text-xs text-slate-400 pb-2">Post unavailable</p>
+                                )}
+
+                                {/* 2. Parent Comment (if reply) */}
+                                {act.parentComment && (
+                                    <div
+                                        onClick={() => act.post && navigate(`/posts/${act.post.id}#comment-${act.parentComment.id}`)}
+                                        className="flex gap-3 cursor-pointer"
+                                    >
+                                        <div className="flex flex-col items-center shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.parentComment.authorId) navigate(`/profile/${act.parentComment.authorId}`);
+                                                }}
+                                                className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center"
+                                            >
+                                                {(act.parentComment.authorName || 'U').charAt(0).toUpperCase()}
+                                            </button>
+                                            <div className="w-px flex-1 bg-slate-200 dark:bg-slate-800 my-1 min-h-[14px]" />
+                                        </div>
+                                        <div className="min-w-0 flex-1 pb-2">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.parentComment.authorId) navigate(`/profile/${act.parentComment.authorId}`);
+                                                }}
+                                                className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:underline"
+                                            >
+                                                {act.parentComment.authorName}
+                                            </button>
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                                                {act.parentComment.content}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* 3. My Comment */}
+                                <div
+                                    onClick={() => act.post && navigate(`/posts/${act.post.id}#comment-${act.id}`)}
+                                    className="flex gap-3 cursor-pointer"
+                                >
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (act.authorId) navigate(`/profile/${act.authorId}`);
+                                        }}
+                                        className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0"
+                                    >
+                                        {(act.authorName || 'U').charAt(0).toUpperCase()}
+                                    </button>
+                                    <div className="min-w-0 flex-1">
+                                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                            {act.authorName}
+                                        </span>
+                                        <p className="text-sm text-slate-800 dark:text-slate-200 mt-0.5">
+                                            {act.replyToName && (
+                                                <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mr-1.5">
+                                                    @{act.replyToName}
+                                                </span>
+                                            )}
+                                            {act.content}
+                                        </p>
+                                    </div>
+                                </div>
                             </div>
                         ))}
                     </div>
@@ -344,6 +550,18 @@ export default function UserProfile() {
                     }}
                 />
             </Suspense>
+
+            <ConfirmModal
+                isOpen={Boolean(pendingDelete)}
+                title={pendingDelete?.type === 'post' ? 'Delete this post?' : 'Delete this document?'}
+                message="This action cannot be undone."
+                cancelLabel={pendingDelete?.type === 'post' ? 'Keep post' : 'Keep document'}
+                confirmLabel={pendingDelete?.type === 'post' ? 'Delete post' : 'Delete document'}
+                destructive
+                loading={deleting}
+                onCancel={() => setPendingDelete(null)}
+                onConfirm={confirmPendingDelete}
+            />
         </div>
     );
 }

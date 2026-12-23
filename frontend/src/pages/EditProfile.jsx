@@ -1,28 +1,62 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AltArrowLeftLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
+import { useSmartBack } from '../utils/useSmartBack';
 import DepartmentSelect from '../components/DepartmentSelect';
-import { SEMESTERS } from '../constants/departments';
+import YearDialer from '../components/YearDialer';
+import ConfirmModal from '../components/ConfirmModal';
+
+const CURRENT_YEAR = new Date().getFullYear();
+const MIN_YEAR = CURRENT_YEAR - 7;
+const MAX_PASSING_YEAR = CURRENT_YEAR + 7;
+const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 
 export default function EditProfile() {
     const navigate = useNavigate();
+    const goBack = useSmartBack('/profile');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
+    const [confirmNameOpen, setConfirmNameOpen] = useState(false);
+
+    const [initial, setInitial] = useState({
+        fullName: '',
+        bio: '',
+        department: 'Computer Science & Applications',
+        course: '',
+        startingYear: String(CURRENT_YEAR),
+        passingOutYear: String(CURRENT_YEAR + 4),
+    });
 
     const [fullName, setFullName] = useState('');
+    const [bio, setBio] = useState('');
     const [department, setDepartment] = useState('Computer Science & Applications');
-    const [studyYear, setStudyYear] = useState('1st Year');
-    const [semester, setSemester] = useState(1);
+    const [course, setCourse] = useState('');
+    const [startingYear, setStartingYear] = useState(String(CURRENT_YEAR));
+    const [passingOutYear, setPassingOutYear] = useState(String(CURRENT_YEAR + 4));
+    const [nameChangedAt, setNameChangedAt] = useState(null);
 
     useEffect(() => {
         const load = async () => {
             try {
                 const { data } = await api.get('/profile');
-                setFullName(data.fullName || '');
-                setDepartment(data.department || 'Computer Science & Applications');
-                setStudyYear(data.studyYear || '1st Year');
-                setSemester(data.semester || 1);
+                const loaded = {
+                    fullName: data.fullName || '',
+                    bio: data.bio || '',
+                    department: data.department || 'Computer Science & Applications',
+                    course: data.course || '',
+                    startingYear: data.startingYear ? String(data.startingYear) : String(CURRENT_YEAR),
+                    passingOutYear: data.passingOutYear ? String(data.passingOutYear) : String(CURRENT_YEAR + 4),
+                };
+                setInitial(loaded);
+                setFullName(loaded.fullName);
+                setBio(loaded.bio);
+                setDepartment(loaded.department);
+                setCourse(loaded.course);
+                setStartingYear(loaded.startingYear);
+                setPassingOutYear(loaded.passingOutYear);
+                setNameChangedAt(data.nameChangedAt || null);
             } catch {
                 setError('Failed to load profile.');
             } finally {
@@ -32,21 +66,31 @@ export default function EditProfile() {
         load();
     }, []);
 
-    const handleSave = async (e) => {
-        e.preventDefault();
-        setError('');
-        if (!fullName.trim()) {
-            setError('Display name is required.');
-            return;
-        }
+    const nextAllowedDate = nameChangedAt
+        ? new Date(new Date(nameChangedAt).getTime() + COOLDOWN_MS)
+        : null;
+    const isNameLocked = Boolean(nextAllowedDate && nextAllowedDate.getTime() > Date.now());
+    const nameModified = fullName.trim() !== initial.fullName.trim();
 
+    const hasChanges =
+        nameModified ||
+        bio.trim() !== initial.bio.trim() ||
+        department !== initial.department ||
+        course.trim() !== initial.course.trim() ||
+        startingYear !== initial.startingYear ||
+        passingOutYear !== initial.passingOutYear;
+
+    const performSave = async () => {
         setSaving(true);
+        setError('');
         try {
             const { data } = await api.put('/profile', {
                 fullName: fullName.trim(),
+                bio: bio.trim() || null,
                 department,
-                studyYear,
-                semester: Number(semester),
+                course: course.trim() || null,
+                startingYear: startingYear ? Number(startingYear) : null,
+                passingOutYear: passingOutYear ? Number(passingOutYear) : null,
             });
             const stored = JSON.parse(localStorage.getItem('user') || '{}');
             localStorage.setItem(
@@ -55,99 +99,201 @@ export default function EditProfile() {
                     ...stored,
                     fullName: data.fullName,
                     department: data.department,
-                    studyYear: data.studyYear,
-                    semester: data.semester,
+                    course: data.course,
+                    startingYear: data.startingYear,
+                    passingOutYear: data.passingOutYear,
                 })
             );
             window.dispatchEvent(new Event('user-updated'));
-            navigate('/profile');
-        } catch {
-            setError('Failed to update profile.');
+            navigate('/profile', { replace: true });
+        } catch (err) {
+            setError(err.response?.data?.message || 'Failed to update profile.');
         } finally {
             setSaving(false);
+            setConfirmNameOpen(false);
         }
     };
 
-    const inputClass =
-        'w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500';
+    const handleSave = (e) => {
+        e.preventDefault();
+        setError('');
+        if (!fullName.trim()) {
+            setError('Name is required.');
+            return;
+        }
+        if (nameModified) {
+            setConfirmNameOpen(true);
+            return;
+        }
+        performSave();
+    };
+
+    const boxInputClass =
+        'w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 pt-5 pb-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 dark:focus:border-indigo-400 transition-colors';
 
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
-            <form onSubmit={handleSave} className="max-w-2xl mx-auto min-h-screen flex flex-col">
-                <header className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-                    <button
-                        type="button"
-                        onClick={() => navigate('/profile')}
-                        aria-label="Back to Profile"
-                        className="p-2 -ml-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                            <path d="m15 18-6-6 6-6" />
-                        </svg>
-                    </button>
-                    <span className="text-sm font-semibold">Edit Profile</span>
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 transition-colors overflow-x-hidden">
+            <form onSubmit={handleSave} className="max-w-xl mx-auto">
+                <header className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur">
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={goBack}
+                            aria-label="Back"
+                            className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition"
+                        >
+                            <AltArrowLeftLinearIcon className="w-5 h-5" />
+                        </button>
+                        <h1 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                            Edit Profile
+                        </h1>
+                    </div>
                     <button
                         type="submit"
-                        disabled={saving || loading}
-                        className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold rounded-full transition"
+                        disabled={!hasChanges || saving || loading}
+                        className="min-h-[36px] px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-semibold rounded-full transition"
                     >
                         {saving ? 'Saving...' : 'Save'}
                     </button>
                 </header>
 
                 {loading ? (
-                    <div className="p-4 space-y-4 animate-pulse">
-                        <div className="h-10 rounded-lg bg-slate-200 dark:bg-slate-800" />
-                        <div className="h-10 rounded-lg bg-slate-200 dark:bg-slate-800" />
-                        <div className="h-10 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                    <div className="px-4 py-6 space-y-6 animate-pulse">
+                        <div className="h-10 rounded bg-slate-200 dark:bg-slate-800" />
+                        <div className="h-10 rounded bg-slate-200 dark:bg-slate-800" />
+                        <div className="h-10 rounded bg-slate-200 dark:bg-slate-800" />
                     </div>
                 ) : (
-                    <div className="p-4 space-y-4">
+                    <div className="px-4 py-5 space-y-4">
                         {error && (
-                            <div className="p-3 text-xs bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 rounded-lg">
+                            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950 text-xs text-rose-600 dark:text-rose-400">
                                 {error}
                             </div>
                         )}
 
-                        <input
-                            type="text"
-                            required
-                            placeholder="Display Name"
-                            value={fullName}
-                            onChange={(e) => setFullName(e.target.value)}
-                            className={inputClass}
-                        />
+                        <div>
+                            <div className="relative">
+                                <input
+                                    id="edit-name"
+                                    type="text"
+                                    placeholder=" "
+                                    value={fullName}
+                                    disabled={isNameLocked}
+                                    onChange={(e) => setFullName(e.target.value)}
+                                    className={`peer ${boxInputClass} ${
+                                        isNameLocked ? 'opacity-60 cursor-not-allowed' : ''
+                                    }`}
+                                    required
+                                />
+                                <label
+                                    htmlFor="edit-name"
+                                    className="pointer-events-none absolute left-3.5 top-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 transition-all peer-placeholder-shown:top-3.5 peer-placeholder-shown:text-sm peer-placeholder-shown:font-normal peer-focus:top-1.5 peer-focus:text-[11px] peer-focus:font-medium peer-focus:text-indigo-600 dark:peer-focus:text-indigo-400"
+                                >
+                                    Name
+                                </label>
+                            </div>
+                            {isNameLocked && nextAllowedDate && (
+                                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                    Name can be changed again on {nextAllowedDate.toLocaleDateString()}.
+                                </p>
+                            )}
+                        </div>
 
-                        <DepartmentSelect
-                            value={department}
-                            onChange={(e) => setDepartment(e.target.value)}
-                            className={inputClass}
-                        />
+                        <div>
+                            <div className="relative">
+                                <textarea
+                                    id="edit-bio"
+                                    rows={3}
+                                    maxLength={160}
+                                    placeholder=" "
+                                    value={bio}
+                                    onChange={(e) => setBio(e.target.value)}
+                                    className={`peer ${boxInputClass} resize-none`}
+                                />
+                                <label
+                                    htmlFor="edit-bio"
+                                    className="pointer-events-none absolute left-3.5 top-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 transition-all peer-placeholder-shown:top-3.5 peer-placeholder-shown:text-sm peer-placeholder-shown:font-normal peer-focus:top-1.5 peer-focus:text-[11px] peer-focus:font-medium peer-focus:text-indigo-600 dark:peer-focus:text-indigo-400"
+                                >
+                                    Bio
+                                </label>
+                            </div>
+                            <div className="mt-1 flex justify-end">
+                                <span
+                                    className={`text-[11px] ${
+                                        bio.length >= 150
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-slate-400'
+                                    }`}
+                                >
+                                    {bio.length}/160
+                                </span>
+                            </div>
+                        </div>
 
-                        <div className="grid grid-cols-2 gap-3">
-                            <select
-                                value={studyYear}
-                                onChange={(e) => setStudyYear(e.target.value)}
-                                className={inputClass}
+                        <div className="relative">
+                            <DepartmentSelect
+                                value={department}
+                                onChange={(e) => setDepartment(e.target.value)}
+                                className={boxInputClass}
+                            />
+                            <label
+                                className={`pointer-events-none absolute left-3.5 transition-all ${
+                                    department
+                                        ? 'top-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400'
+                                        : 'top-3.5 text-sm font-normal text-slate-400'
+                                }`}
                             >
-                                {['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((yr) => (
-                                    <option key={yr} value={yr}>{yr}</option>
-                                ))}
-                            </select>
+                                Department
+                            </label>
+                        </div>
 
-                            <select
-                                value={semester}
-                                onChange={(e) => setSemester(Number(e.target.value))}
-                                className={inputClass}
+                        <div className="relative">
+                            <input
+                                id="edit-course"
+                                type="text"
+                                placeholder=" "
+                                value={course}
+                                onChange={(e) => setCourse(e.target.value)}
+                                className={`peer ${boxInputClass}`}
+                            />
+                            <label
+                                htmlFor="edit-course"
+                                className="pointer-events-none absolute left-3.5 top-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 transition-all peer-placeholder-shown:top-3.5 peer-placeholder-shown:text-sm peer-placeholder-shown:font-normal peer-focus:top-1.5 peer-focus:text-[11px] peer-focus:font-medium peer-focus:text-indigo-600 dark:peer-focus:text-indigo-400"
                             >
-                                {SEMESTERS.map((sem) => (
-                                    <option key={sem} value={sem}>Semester {sem}</option>
-                                ))}
-                            </select>
+                                Course
+                            </label>
+                        </div>
+
+                        <div className="pt-2 grid grid-cols-2 gap-6">
+                            <YearDialer
+                                label="From"
+                                minYear={MIN_YEAR}
+                                maxYear={CURRENT_YEAR}
+                                value={startingYear}
+                                onChange={setStartingYear}
+                            />
+                            <YearDialer
+                                label="To"
+                                minYear={MIN_YEAR}
+                                maxYear={MAX_PASSING_YEAR}
+                                value={passingOutYear}
+                                onChange={setPassingOutYear}
+                            />
                         </div>
                     </div>
                 )}
             </form>
+
+            <ConfirmModal
+                isOpen={confirmNameOpen}
+                title="Change your name?"
+                message="Once saved, your name cannot be changed for the next 14 days."
+                cancelLabel="Keep old name"
+                confirmLabel="Save new name"
+                loading={saving}
+                onCancel={() => setConfirmNameOpen(false)}
+                onConfirm={performSave}
+            />
         </div>
     );
 }

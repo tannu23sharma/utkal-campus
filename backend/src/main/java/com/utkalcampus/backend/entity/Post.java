@@ -25,6 +25,16 @@ public class Post {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(unique = true, updatable = false)
+    private String publicId;
+
+    @PrePersist
+    private void ensurePublicId() {
+        if (this.publicId == null) {
+            this.publicId = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        }
+    }
+
     @Column(nullable = false)
     private String title;
 

@@ -1,15 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
 import { AnnouncementsSkeleton } from './Skeletons';
-
-const FILTERS = [
-    { key: 'ALL', label: 'All' },
-    { key: 'PINNED', label: 'Pinned' },
-    { key: 'EXAM', label: 'Exams' },
-    { key: 'DEPARTMENT', label: 'Department' },
-    { key: 'EVENT', label: 'Events' },
-];
+import ActionBar from './ActionBar';
 
 function classifyNotice(post) {
     const text = `${post.title || ''} ${post.content || ''}`.toLowerCase();
@@ -33,13 +27,7 @@ function classifyNotice(post) {
             ? post.department
             : 'University-wide';
 
-    const issuedBy =
-        post.issuedBy ||
-        (category === 'Exam'
-            ? 'Examination Cell'
-            : post.visibility === 'DEPARTMENT' && post.department
-              ? `${post.department} Office`
-              : 'Campus Administration');
+    const issuedBy = post.issuedBy?.trim() || null;
 
     const issuedAt = post.issuedAt || post.createdAt;
     const postedBy = post.authorName || 'Campus Student';
@@ -47,12 +35,77 @@ function classifyNotice(post) {
     return { category, isPinned, scope, issuedBy, issuedAt, postedBy };
 }
 
-export default function AnnouncementsPage() {
+export default function AnnouncementsPage({ searchQuery = '' }) {
     const [posts, setPosts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [activeFilter, setActiveFilter] = useState('ALL');
+
     const [selectedNotice, setSelectedNotice] = useState(null);
+    const navigate = useNavigate();
+    const [bookmarkedIds, setBookmarkedIds] = useState(() =>
+        JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]')
+    );
+    const [visibleCount, setVisibleCount] = useState(20);
+    const sentinelRef = useRef(null);
+
+    useEffect(() => {
+        setVisibleCount(20);
+    }, [searchQuery]);
+
+    useEffect(() => {
+        const el = sentinelRef.current;
+        if (!el) return;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    setVisibleCount((c) => c + 20);
+                }
+            },
+            { rootMargin: '600px 0px' }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [posts.length, searchQuery]);
+
+    const handleToggleLike = async (notice) => {
+        const nextLiked = !notice.likedByCurrentUser;
+        const nextCount = Math.max(0, (notice.likeCount || 0) + (nextLiked ? 1 : -1));
+        setPosts((prev) =>
+            prev.map((p) =>
+                p.id === notice.id ? { ...p, likedByCurrentUser: nextLiked, likeCount: nextCount } : p
+            )
+        );
+        try {
+            const { data } = await api.post(`/posts/${notice.id}/like`);
+            setPosts((prev) =>
+                prev.map((p) =>
+                    p.id === notice.id
+                        ? { ...p, likedByCurrentUser: data.liked, likeCount: data.likeCount }
+                        : p
+                )
+            );
+        } catch {
+            setPosts((prev) =>
+                prev.map((p) =>
+                    p.id === notice.id
+                        ? {
+                              ...p,
+                              likedByCurrentUser: notice.likedByCurrentUser,
+                              likeCount: notice.likeCount,
+                          }
+                        : p
+                )
+            );
+        }
+    };
+
+    const handleToggleBookmark = (id) => {
+        setBookmarkedIds((prev) => {
+            const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+            localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
+            return next;
+        });
+    };
 
     const fetchAnnouncements = async () => {
         setLoading(true);
@@ -88,36 +141,20 @@ export default function AnnouncementsPage() {
             meta: classifyNotice(post),
         }));
 
-        const filtered = enriched.filter((n) => {
-            if (activeFilter === 'PINNED') return n.meta.isPinned;
-            if (activeFilter === 'EXAM') return n.meta.category === 'Exam';
-            if (activeFilter === 'DEPARTMENT') return n.visibility === 'DEPARTMENT';
-            if (activeFilter === 'EVENT') return n.meta.category === 'Event';
-            return true;
-        });
-
+        const q = searchQuery.trim().toLowerCase();
+        const filtered = q
+            ? enriched.filter(
+                  (n) =>
+                      (n.title || '').toLowerCase().includes(q) ||
+                      (n.content || '').toLowerCase().includes(q) ||
+                      (n.meta?.category || '').toLowerCase().includes(q)
+              )
+            : enriched;
         return filtered.sort((a, b) => Number(b.meta.isPinned) - Number(a.meta.isPinned));
-    }, [posts, activeFilter]);
+    }, [posts, searchQuery]);
 
     return (
         <div className="space-y-4">
-            {/* Compact inline filter bar */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                {FILTERS.map((f) => (
-                    <button
-                        key={f.key}
-                        type="button"
-                        onClick={() => setActiveFilter(f.key)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
-                            activeFilter === f.key
-                                ? 'bg-indigo-600 text-white'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                        }`}
-                    >
-                        {f.label}
-                    </button>
-                ))}
-            </div>
 
             {loading ? (
                 <AnnouncementsSkeleton count={4} />
@@ -137,61 +174,85 @@ export default function AnnouncementsPage() {
                     No announcements yet.
                 </div>
             ) : (
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {notices.map((notice) => {
-                        const { category, isPinned, scope, issuedBy, issuedAt, postedBy } = notice.meta;
+                <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                    {notices.slice(0, visibleCount).map((notice) => {
+                        const { category, isPinned, scope, issuedAt } = notice.meta;
                         return (
-                            <article
+                            <div
                                 key={notice.id}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setSelectedNotice(notice)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') setSelectedNotice(notice);
-                                }}
-                                className={`py-4 px-2 space-y-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900/50 transition ${
-                                    isPinned
-                                        ? 'border-l-2 border-indigo-600 dark:border-indigo-400 pl-3'
-                                        : ''
-                                }`}
+                                onClick={() => navigate(`/announcements/${notice.id}`, { state: { notice } })}
+                                className="block py-3 px-2 sm:px-3 space-y-1 border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-100/60 dark:hover:bg-slate-900/50 transition cursor-pointer"
                             >
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                     <div className="flex items-center gap-2">
-                                        {isPinned && (
-                                            <span
-                                                title="Pinned notice"
-                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-semibold uppercase tracking-wider text-[10px]"
-                                            >
-                                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3 h-3">
-                                                    <path d="M16 3a1 1 0 0 1 .707.293l4 4a1 1 0 0 1-.707 1.707h-1.586l-3.707 3.707 1.293 1.293a1 1 0 0 1-1.414 1.414L12 13.414l-4.293 4.293a1 1 0 0 1-1.414-1.414L10.586 12 8.293 9.707a1 1 0 0 1 1.414-1.414L11 9.586l3.707-3.707V4a1 1 0 0 1 1-1Z" />
-                                                </svg>
-                                                Pinned
-                                            </span>
-                                        )}
-                                        <span className="uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-semibold">
+                                        <span className="uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold">
                                             {category}
                                         </span>
                                         <span>·</span>
                                         <span>{scope}</span>
+                                        {isPinned && (
+                                            <>
+                                                <span>·</span>
+                                                <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                                                    Pinned
+                                                </span>
+                                            </>
+                                        )}
                                     </div>
                                     <time>{formatRelativeTime(issuedAt)}</time>
                                 </div>
 
-                                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 leading-snug">
                                     {notice.title}
                                 </h3>
+
+                                <div className="space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                    {notice.meta.issuedBy && (
+                                        <p className="truncate">
+                                            Issued by{' '}
+                                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                                {notice.meta.issuedBy}
+                                            </span>
+                                        </p>
+                                    )}
+                                    <p className="text-[11px] truncate">
+                                        Posted by{' '}
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                if (notice.authorUsername) navigate(`/@${encodeURIComponent(notice.authorUsername)}`);
+                                                else if (notice.authorId) navigate(`/profile/${notice.authorId}`);
+                                            }}
+                                            className="font-medium text-slate-600 dark:text-slate-300 hover:underline"
+                                        >
+                                            {notice.authorUsername ? `@${notice.authorUsername}` : notice.authorName}
+                                        </button>
+                                    </p>
+                                </div>
 
                                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
                                     {notice.content}
                                 </p>
 
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
-                                    <span>Issued by {issuedBy}</span>
-                                    <span>Posted by {postedBy}</span>
-                                </div>
-                            </article>
+                                <ActionBar
+                                    liked={Boolean(notice.likedByCurrentUser)}
+                                    likeCount={notice.likeCount || 0}
+                                    commentCount={notice.commentCount || 0}
+                                    bookmarked={bookmarkedIds.includes(notice.id)}
+                                    bookmarkCount={(notice.bookmarkCount || 0) + (bookmarkedIds.includes(notice.id) ? 1 : 0)}
+                                    shareTitle={notice.title}
+                                    shareText={notice.content}
+                                    shareUrl={`${window.location.origin}/announcements/${notice.id}`}
+                                    onToggleLike={() => handleToggleLike(notice)}
+                                    onComment={() => navigate(`/posts/${notice.id}/reply`, { state: { post: notice } })}
+                                    onToggleBookmark={() => handleToggleBookmark(notice.id)}
+                                />
+                            </div>
                         );
                     })}
+                    <div ref={sentinelRef} className="h-4" aria-hidden="true" />
                 </div>
             )}
 
@@ -232,7 +293,25 @@ export default function AnnouncementsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 pb-2 border-b border-slate-200 dark:border-slate-800">
                             <div className="space-y-0.5">
                                 <p>Issued by <span className="font-medium text-slate-700 dark:text-slate-300">{selectedNotice.meta.issuedBy}</span></p>
-                                <p>Posted by <span className="font-medium text-slate-700 dark:text-slate-300">{selectedNotice.meta.postedBy}</span></p>
+                                <p>
+                                    Posted by{' '}
+                                    {selectedNotice.authorId ? (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                setSelectedNotice(null);
+                                                navigate(`/profile/${selectedNotice.authorId}`);
+                                            }}
+                                            className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                                        >
+                                            {selectedNotice.meta.postedBy}
+                                        </button>
+                                    ) : (
+                                        <span className="font-medium text-slate-700 dark:text-slate-300">{selectedNotice.meta.postedBy}</span>
+                                    )}
+                                </p>
                             </div>
                             <time>{formatRelativeTime(selectedNotice.meta.issuedAt)}</time>
                         </div>

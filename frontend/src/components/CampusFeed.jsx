@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import ConfirmModal from './ConfirmModal';
 import api from '../api/axios';
 import PostCard from './PostCard';
 import { PostListSkeleton } from './Skeletons';
 
-export default function CampusFeed() {
+export default function CampusFeed({ searchQuery = '', categoryFilter = null }) {
     const navigate = useNavigate();
     const [visibility, setVisibility] = useState('GLOBAL');
     const [category, setCategory] = useState('');
@@ -27,8 +28,10 @@ export default function CampusFeed() {
         setLoading(true);
         setError('');
         try {
-            const params = { visibility };
-            if (category) params.category = category;
+            const params = {
+                visibility,
+                category: categoryFilter === 'LOST_AND_FOUND' ? 'LOST_AND_FOUND' : 'QUESTION',
+            };
             const { data } = await api.get('/posts', { params });
             setPosts(data);
         } catch (err) {
@@ -100,31 +103,50 @@ export default function CampusFeed() {
         }
     };
 
-    const handleDelete = async (postId) => {
-        if (!window.confirm('Are you sure you want to delete this post?')) return;
+    const [pendingDeletePostId, setPendingDeletePostId] = useState(null);
+    const [deleting, setDeleting] = useState(false);
+    const [visibleCount, setVisibleCount] = useState(20);
+    const sentinelRef = useRef(null);
+
+    useEffect(() => {
+        setVisibleCount(20);
+    }, [categoryFilter, searchQuery]);
+
+    useEffect(() => {
+        const el = sentinelRef.current;
+        if (!el) return;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    setVisibleCount((c) => c + 20);
+                }
+            },
+            { rootMargin: '600px 0px' }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [posts.length, categoryFilter, searchQuery]);
+
+    const handleDelete = (postId) => {
+        setPendingDeletePostId(postId);
+    };
+
+    const confirmDelete = async () => {
+        if (!pendingDeletePostId) return;
+        setDeleting(true);
         try {
-            await api.delete(`/posts/${postId}`);
-            setPosts((prev) => prev.filter((p) => p.id !== postId));
+            await api.delete(`/posts/${pendingDeletePostId}`);
+            setPosts((prev) => prev.filter((p) => p.id !== pendingDeletePostId));
+            setPendingDeletePostId(null);
         } catch (err) {
-            alert(err.response?.data?.message || 'Could not delete post.');
+            setError(err.response?.data?.message || 'Could not delete post.');
+            setPendingDeletePostId(null);
+        } finally {
+            setDeleting(false);
         }
     };
     return (
         <div className="space-y-6">
-            {/* Floating Compose Button (Twitter/X style) */}
-            <button
-                type="button"
-                onClick={() => navigate('/compose')}
-                aria-label="Create Post"
-                title="Create Post"
-                className="fixed bottom-20 right-5 sm:bottom-6 sm:right-6 z-20 w-14 h-14 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg flex items-center justify-center transition transform hover:scale-105 active:scale-95 cursor-pointer"
-            >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6">
-                    <path d="M12 20h9" />
-                    <path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
-                </svg>
-            </button>
-
             {error && (
                 <div className="p-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
                     {error}
@@ -134,13 +156,42 @@ export default function CampusFeed() {
             {/* Post List */}
             {loading ? (
                 <PostListSkeleton count={4} />
-            ) : posts.length === 0 ? (
+            ) : posts.filter((p) => {
+                if (categoryFilter === 'LOST_AND_FOUND') {
+                    if (p.category !== 'LOST_AND_FOUND') return false;
+                } else if (p.category === 'ANNOUNCEMENT' || p.category === 'LOST_AND_FOUND') {
+                    return false;
+                }
+                const q = searchQuery.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                    (p.title || '').toLowerCase().includes(q) ||
+                    (p.content || '').toLowerCase().includes(q) ||
+                    (p.authorName || '').toLowerCase().includes(q)
+                );
+            }).length === 0 ? (
                 <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
                     No posts found matching your filters.
                 </div>
             ) : (
                 <div className="space-y-4">
-                    {posts.map((post) => (
+                    {posts
+                        .filter((p) => {
+                            if (categoryFilter === 'LOST_AND_FOUND') {
+                                if (p.category !== 'LOST_AND_FOUND') return false;
+                            } else if (p.category === 'ANNOUNCEMENT' || p.category === 'LOST_AND_FOUND') {
+                                return false;
+                            }
+                            const q = searchQuery.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                                (p.title || '').toLowerCase().includes(q) ||
+                                (p.content || '').toLowerCase().includes(q) ||
+                                (p.authorName || '').toLowerCase().includes(q)
+                            );
+                        })
+                        .slice(0, visibleCount)
+                        .map((post) => (
                         <PostCard
                             key={post.id}
                             post={post}
@@ -168,8 +219,20 @@ export default function CampusFeed() {
                             }
                         />
                     ))}
+                    <div ref={sentinelRef} className="h-4" aria-hidden="true" />
                 </div>
             )}
+            <ConfirmModal
+                isOpen={Boolean(pendingDeletePostId)}
+                title="Delete this post?"
+                message="This action cannot be undone."
+                cancelLabel="Keep post"
+                confirmLabel="Delete post"
+                destructive
+                loading={deleting}
+                onCancel={() => setPendingDeletePostId(null)}
+                onConfirm={confirmDelete}
+            />
         </div>
     );
 }

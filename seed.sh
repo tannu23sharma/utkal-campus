@@ -4,10 +4,10 @@ set -euo pipefail
 API_URL="${API_URL:-http://localhost:8080/api}"
 
 register_user() {
-  local name="$1" email="$2" dept="$3" sem="$4"
+  local name="$1" email="$2" dept="$3" course="$4" start_yr="$5" pass_yr="$6"
   curl -s -o /dev/null -X POST "$API_URL/auth/register" \
     -H "Content-Type: application/json" \
-    -d "{\"fullName\":\"$name\",\"email\":\"$email\",\"password\":\"password123\",\"department\":\"$dept\",\"semester\":$sem}" || true
+    -d "{\"fullName\":\"$name\",\"email\":\"$email\",\"password\":\"password123\",\"department\":\"$dept\",\"course\":\"$course\",\"startingYear\":$start_yr,\"passingOutYear\":$pass_yr}" || true
 }
 
 login_user() {
@@ -30,8 +30,8 @@ seed_post_if_missing() {
   fi
 }
 
-register_user "Bironchi Kulesika" "bironchi.kulesika@utkal.ac.in" "Computer Science & Applications" 3
-register_user "Tanu Sharma" "tanu.sharma@utkal.ac.in" "Computer Science & Applications" 3
+register_user "Biranchi Kulesika" "bironchi.kulesika@utkal.ac.in" "Computer Science & Applications" "MCA" 2024 2026
+register_user "Tanu Sharma" "tanu.sharma@utkal.ac.in" "Computer Science & Applications" "MCA" 2024 2026
 
 TOKEN_BIRONCHI=$(login_user "bironchi.kulesika@utkal.ac.in")
 TOKEN_TANU=$(login_user "tanu.sharma@utkal.ac.in")

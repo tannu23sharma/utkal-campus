@@ -4,7 +4,6 @@ import { GoogleLogin } from '@react-oauth/google';
 import api from '../api/axios';
 import ThemeToggle from '../components/ThemeToggle';
 import DepartmentSelect from '../components/DepartmentSelect';
-import { SEMESTERS } from '../constants/departments';
 
 export default function Register() {
     const navigate = useNavigate();
@@ -13,22 +12,31 @@ export default function Register() {
         email: '',
         password: '',
         department: 'Computer Science & Applications',
-        studyYear: '1st Year',
-        semester: 1,
+        course: '',
+        startingYear: '',
+        passingOutYear: '',
     });
     const [error, setError] = useState('');
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
+        const start = form.startingYear ? Number(form.startingYear) : null;
+        const end = form.passingOutYear ? Number(form.passingOutYear) : null;
+        if (start && end && end < start) {
+            setError('Year of Passing Out must be greater than or equal to Starting Year.');
+            return;
+        }
         try {
             const { data } = await api.post('/auth/register', {
                 ...form,
-                semester: Number(form.semester),
+                course: form.course.trim() || null,
+                startingYear: start,
+                passingOutYear: end,
             });
             localStorage.setItem('token', data.token);
             localStorage.setItem('user', JSON.stringify(data));
-            navigate('/');
+            navigate('/', { replace: true });
         } catch (err) {
             setError(err.response?.data?.error || 'Registration failed. Check all fields.');
         }
@@ -43,7 +51,7 @@ export default function Register() {
             });
             localStorage.setItem('token', data.token);
             localStorage.setItem('user', JSON.stringify(data));
-            navigate('/');
+            navigate('/', { replace: true });
         } catch (err) {
             setError(err.response?.data?.error || 'Google sign-up failed');
         }
@@ -104,25 +112,32 @@ export default function Register() {
                         onChange={(e) => setForm({ ...form, department: e.target.value })}
                         className={inputClass}
                     />
+                    <input
+                        type="text"
+                        placeholder="Course"
+                        className={inputClass}
+                        value={form.course}
+                        onChange={(e) => setForm({ ...form, course: e.target.value })}
+                    />
                     <div className="grid grid-cols-2 gap-3">
-                        <select
+                        <input
+                            type="number"
+                            placeholder="Starting Year"
+                            min={1950}
+                            max={2100}
                             className={inputClass}
-                            value={form.studyYear}
-                            onChange={(e) => setForm({ ...form, studyYear: e.target.value })}
-                        >
-                            {['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((yr) => (
-                                <option key={yr} value={yr}>{yr}</option>
-                            ))}
-                        </select>
-                        <select
+                            value={form.startingYear}
+                            onChange={(e) => setForm({ ...form, startingYear: e.target.value })}
+                        />
+                        <input
+                            type="number"
+                            placeholder="Passing Out"
+                            min={1950}
+                            max={2100}
                             className={inputClass}
-                            value={form.semester}
-                            onChange={(e) => setForm({ ...form, semester: e.target.value })}
-                        >
-                            {SEMESTERS.map((sem) => (
-                                <option key={sem} value={sem}>Semester {sem}</option>
-                            ))}
-                        </select>
+                            value={form.passingOutYear}
+                            onChange={(e) => setForm({ ...form, passingOutYear: e.target.value })}
+                        />
                     </div>
                     <button
                         type="submit"

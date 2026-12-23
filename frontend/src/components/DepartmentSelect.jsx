@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { CloseCircleLinearIcon } from '@solar-icons/react';
 import { UTKAL_DEPARTMENTS } from '../constants/departments';
 
 const ALL_DEPARTMENTS = UTKAL_DEPARTMENTS.flatMap((g) => g.departments);
@@ -61,7 +62,7 @@ export default function DepartmentSelect({
                 <input
                     type="text"
                     value={query}
-                    placeholder={includeAllOption ? 'All Departments (type to filter)...' : 'Type your department...'}
+                    placeholder={includeAllOption ? 'All Departments (type to filter)...' : ' '}
                     onFocus={() => {
                         if (query.trim()) setOpen(true);
                     }}
@@ -97,9 +98,9 @@ export default function DepartmentSelect({
                             onChange({ target: { value: '' } });
                         }}
                         aria-label="Clear department"
-                        className="absolute right-2.5 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        className="absolute right-2.5 w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition"
                     >
-                        ×
+                        <CloseCircleLinearIcon className="w-4 h-4" />
                     </button>
                 )}
             </div>

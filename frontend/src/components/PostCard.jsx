@@ -2,6 +2,9 @@
 import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MenuDotsLinearIcon, ShareLinearIcon } from '@solar-icons/react';
+import ConfirmModal from './ConfirmModal';
 const BADGE_COLORS = {
     ANNOUNCEMENT: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
     QUESTION: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
@@ -33,6 +36,7 @@ export default function PostCard({
                                      onCommentDeleted,
                                  }) {
     const [showComments, setShowComments] = useState(false);
+    const navigate = useNavigate();
     const [comments, setComments] = useState([]);
     const [loadingComments, setLoadingComments] = useState(false);
 
@@ -152,47 +156,93 @@ export default function PostCard({
         loadComments();
     };
 
-    const handleDeleteComment = async (commentId) => {
-        if (!window.confirm('Delete this comment?')) return;
-        await api.delete(`/posts/comments/${commentId}`);
-        if (onCommentDeleted) onCommentDeleted();
-        loadComments();
+    const [pendingDeleteCommentId, setPendingDeleteCommentId] = useState(null);
+    const [deletingComment, setDeletingComment] = useState(false);
+
+    const handleDeleteComment = (commentId) => {
+        setPendingDeleteCommentId(commentId);
+    };
+
+    const confirmDeleteComment = async () => {
+        if (!pendingDeleteCommentId) return;
+        setDeletingComment(true);
+        try {
+            await api.delete(`/posts/comments/${pendingDeleteCommentId}`);
+            if (onCommentDeleted) onCommentDeleted();
+            loadComments();
+            setPendingDeleteCommentId(null);
+        } finally {
+            setDeletingComment(false);
+        }
     };
 
     const authorInitial = (post.authorName || 'S').charAt(0).toUpperCase();
 
     return (
-        <article className="py-4 px-2 sm:px-3 border-b border-slate-100 dark:border-slate-800/80 flex gap-3">
+        <article
+            onClick={() => navigate(`/posts/${post.id}`, { state: { post } })}
+            className="py-3 px-2 sm:px-3 border-b border-slate-100 dark:border-slate-800/80 flex gap-2.5 cursor-pointer"
+        >
             {/* Left Avatar */}
-            <div className="w-10 h-10 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-sm flex items-center justify-center shrink-0">
-                {authorInitial}
-            </div>
+            <button
+                type="button"
+                onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (post.authorUsername) navigate(`/@${encodeURIComponent(post.authorUsername)}`);
+                    else if (post.authorId) navigate(`/profile/${post.authorId}`);
+                }}
+                aria-label={`View ${post.authorName || 'Student'}'s profile`}
+                className="w-9 h-9 rounded-full overflow-hidden bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0 hover:opacity-85 transition"
+            >
+                {post.authorAvatarUrl ? (
+                    <img
+                        src={post.authorAvatarUrl}
+                        alt={post.authorName || 'Student'}
+                        className="w-full h-full object-cover"
+                    />
+                ) : (
+                    authorInitial
+                )}
+            </button>
 
             {/* Right Content Column */}
-            <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex-1 min-w-0 space-y-1.5">
                 {/* Author + Time + Overflow Menu */}
                 <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0 text-xs">
-                        <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="flex items-center gap-1.5 min-w-0 text-sm">
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (post.authorUsername) navigate(`/@${encodeURIComponent(post.authorUsername)}`);
+                    else if (post.authorId) navigate(`/profile/${post.authorId}`);
+                            }}
+                            className="font-bold text-slate-900 dark:text-slate-100 truncate hover:underline text-left"
+                        >
                             {post.authorName || 'Student'}
-                        </span>
+                        </button>
                         <span className="text-slate-400">·</span>
                         <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
                             {formatRelativeTime(post.createdAt)}
                         </span>
                     </div>
 
-                    <div className="relative shrink-0">
+                    <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                             type="button"
-                            onClick={() => setShowMenu((v) => !v)}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setShowMenu((v) => !v);
+                            }}
                             aria-label="Post actions"
-                            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                            className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         >
-                            ⋮
+                            <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
                         </button>
                         {showMenu && (
-                            <div className="absolute right-0 mt-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
+                            <div className="absolute right-0 top-8 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
                                 {post.isAuthor ? (
                                     <>
                                         {post.category === 'LOST_AND_FOUND' && post.lostFoundStatus === 'PENDING' && (
@@ -339,51 +389,72 @@ export default function PostCard({
                 )}
 
                 {/* Author Metadata & Like / Reply Buttons */}
-            <div className="pt-2 flex items-center justify-between max-w-sm text-xs text-slate-500 dark:text-slate-400">
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="pt-1 flex items-center justify-between max-w-sm text-xs text-slate-500 dark:text-slate-400"
+            >
                     <button
-                        onClick={onToggleLike}
-                        className={`font-medium flex items-center gap-1.5 transition ${
+                        type="button"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onToggleLike();
+                        }}
+                        className={`min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 transition ${
                             post.likedByCurrentUser
                                 ? 'text-rose-600 dark:text-rose-400'
                                 : 'text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
                         }`}
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={post.likedByCurrentUser ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-                        </svg>
+                        {post.likedByCurrentUser ? (
+                            <HeartBoldIcon className="w-4 h-4" />
+                        ) : (
+                            <HeartLinearIcon className="w-4 h-4" />
+                        )}
                         <span>{post.likeCount}</span>
                     </button>
 
                     <button
-                        onClick={handleToggleComments}
-                        className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                        type="button"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            navigate(`/posts/${post.id}/reply`, { state: { post } });
+                        }}
+                        className="min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                            <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
-                        </svg>
+                        <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
                         <span>{post.commentCount}</span>
                     </button>
 
                     <button
                         type="button"
-                        onClick={toggleBookmark}
+                        onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleBookmark();
+                        }}
                         aria-label="Bookmark"
-                        className={`font-medium flex items-center gap-1.5 transition ${
+                        className={`min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 transition ${
                             bookmarked
                                 ? 'text-indigo-600 dark:text-indigo-400'
                                 : 'text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400'
                         }`}
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={bookmarked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                            <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
-                        </svg>
+                        {bookmarked ? (
+                            <BookmarkBoldIcon className="w-4 h-4" />
+                        ) : (
+                            <BookmarkLinearIcon className="w-4 h-4" />
+                        )}
                         <span>{(post.bookmarkCount || 0) + (bookmarked ? 1 : 0)}</span>
                     </button>
 
                     <button
                         type="button"
-                        onClick={async () => {
-                            const url = window.location.href;
+                        onClick={async (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const url = `${window.location.origin}/posts/${post.id}`;
                             if (navigator.share) {
                                 try {
                                     await navigator.share({ title: post.title, text: post.content, url });
@@ -396,26 +467,28 @@ export default function PostCard({
                                 setTimeout(() => setCopied(false), 2000);
                             }
                         }}
-                        className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                        aria-label="Share"
+                        className="min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                            <circle cx="18" cy="5" r="3" />
-                            <circle cx="6" cy="12" r="3" />
-                            <circle cx="18" cy="19" r="3" />
-                            <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
-                            <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
-                        </svg>
+                        <ShareLinearIcon className="w-4 h-4" />
                     </button>
             </div>
 
-            {/* Expandable Threaded Replies */}
-            {showComments && (
+            {/* Expandable Threaded Replies (disabled on feed cards; handled by PostDetail) */}
+            {false && showComments && (
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
                     {loadingComments ? (
-                        <p className="text-xs text-slate-400">Loading replies...</p>
-                    ) : comments.length === 0 ? (
-                        <p className="text-xs text-slate-400">No replies yet.</p>
-                    ) : (
+                        <div className="space-y-2.5">
+                            {[0, 1].map((i) => (
+                                <div key={i} className="p-3 rounded-lg space-y-2 animate-pulse">
+                                    <div className="flex items-center gap-2">
+                                        <div className="h-3 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+                                    </div>
+                                    <div className="h-3 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
+                                </div>
+                            ))}
+                        </div>
+                    ) : comments.length === 0 ? null : (
                         <div className="space-y-2.5">
                             {comments.map((c) => (
                                 <div key={c.id} className="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-lg space-y-1.5">
@@ -497,25 +570,72 @@ export default function PostCard({
                                 </button>
                             </div>
                         )}
-                        <div className="flex gap-2">
-                            <input
-                                type="text"
-                                placeholder={replyingTo ? `Reply to ${replyingTo.authorName}...` : 'Write a reply...'}
-                                value={replyText}
-                                onChange={(e) => setReplyText(e.target.value)}
-                                className="flex-1 px-3 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-xs"
-                            />
-                            <button
-                                type="submit"
-                                className="px-3 py-1.5 bg-indigo-600 text-white text-xs font-medium rounded-lg hover:bg-indigo-700"
+                        <div className="flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-xs font-semibold shrink-0">
+                                {(JSON.parse(localStorage.getItem('user') || '{}')?.fullName || 'U')
+                                    .charAt(0)
+                                    .toUpperCase()}
+                            </div>
+                            <div
+                                className={`relative flex-1 flex items-center border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/60 transition-colors focus-within:border-indigo-400 dark:focus-within:border-indigo-500 ${
+                                    replyText.includes('\n') ? 'rounded-2xl' : 'rounded-full'
+                                }`}
                             >
-                                Send
-                            </button>
+                                <textarea
+                                    rows={1}
+                                    placeholder={
+                                        replyingTo
+                                            ? `Reply to ${replyingTo.authorName}...`
+                                            : 'Add a comment...'
+                                    }
+                                    value={replyText}
+                                    onChange={(e) => {
+                                        setReplyText(e.target.value);
+                                        e.target.style.height = 'auto';
+                                        e.target.style.height = `${Math.min(e.target.scrollHeight, 96)}px`;
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (
+                                            (e.key === 'Enter' && !e.shiftKey) ||
+                                            (e.key === 'Enter' && (e.ctrlKey || e.metaKey))
+                                        ) {
+                                            e.preventDefault();
+                                            if (replyText.trim()) {
+                                                handleSendComment(e);
+                                            }
+                                        }
+                                    }}
+                                    className="w-full resize-none bg-transparent pl-3.5 pr-12 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none leading-4 max-h-24"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={!replyText.trim()}
+                                    aria-label="Send comment"
+                                    className={`absolute right-2.5 text-xs font-semibold transition-colors ${
+                                        replyText.trim()
+                                            ? 'text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300'
+                                            : 'text-slate-300 dark:text-slate-600 cursor-default'
+                                    }`}
+                                >
+                                    Post
+                                </button>
+                            </div>
                         </div>
                     </form>
                 </div>
             )}
             </div>
+            <ConfirmModal
+                isOpen={Boolean(pendingDeleteCommentId)}
+                title="Delete this comment?"
+                message="This action cannot be undone."
+                cancelLabel="Keep comment"
+                confirmLabel="Delete comment"
+                destructive
+                loading={deletingComment}
+                onCancel={() => setPendingDeleteCommentId(null)}
+                onConfirm={confirmDeleteComment}
+            />
         </article>
     );
 }

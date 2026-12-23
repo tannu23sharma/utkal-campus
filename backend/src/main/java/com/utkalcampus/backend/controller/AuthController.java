@@ -73,12 +73,12 @@ public class AuthController {
             }
 
             User user = userRepository.findByEmail(email).orElseGet(() -> {
+                String baseName = name != null ? name : email.split("@")[0];
                 User newUser = User.builder()
-                        .fullName(name != null ? name : email.split("@")[0])
+                        .fullName(baseName)
+                        .username(generateUniqueUsername(baseName))
                         .email(email)
                         .department("Computer Science & Applications")
-                        .studyYear("1st year")
-                        .semester(1)
                         .role(Role.STUDENT)
                         .profileCompleted(false)
                         .build();
@@ -106,11 +106,13 @@ public class AuthController {
 
         User user = User.builder()
                 .fullName(req.fullName().trim())
+                .username(generateUniqueUsername(req.fullName()))
                 .email(normalizedEmail)
                 .password(passwordEncoder.encode(req.password()))
                 .department(req.department())
-                .studyYear(req.studyYear())
-                .semester(req.semester())
+                .course(req.course())
+                .startingYear(req.startingYear())
+                .passingOutYear(req.passingOutYear())
                 .role(Role.STUDENT)
                 .build();
 
@@ -119,6 +121,19 @@ public class AuthController {
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new AuthResponse(token, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted()));
+    }
+
+    private String generateUniqueUsername(String fullName) {
+        String base = (fullName == null ? "student" : fullName)
+                .toLowerCase()
+                .replaceAll("[^a-z0-9]", "");
+        if (base.isEmpty()) base = "student";
+        String candidate = base;
+        int suffix = 2;
+        while (userRepository.existsByUsername(candidate)) {
+            candidate = base + suffix++;
+        }
+        return candidate;
     }
 
     @PostMapping("/login")

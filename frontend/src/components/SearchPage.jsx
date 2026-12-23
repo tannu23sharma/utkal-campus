@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ConfirmModal from './ConfirmModal';
 import api from '../api/axios';
 import PostCard from './PostCard';
 import ResourceCard from './ResourceCard';
@@ -88,13 +89,27 @@ export default function SearchPage() {
         }
     };
 
-    const handleDelete = async (postId) => {
-        if (!window.confirm('Are you sure you want to delete this post?')) return;
+    const [pendingDelete, setPendingDelete] = useState(null); // { type: 'post' | 'resource', id }
+    const [deleting, setDeleting] = useState(false);
+
+    const handleDelete = (postId) => {
+        setPendingDelete({ type: 'post', id: postId });
+    };
+
+    const confirmPendingDelete = async () => {
+        if (!pendingDelete) return;
+        setDeleting(true);
         try {
-            await api.delete(`/posts/${postId}`);
-            setPosts((prev) => prev.filter((p) => p.id !== postId));
-        } catch (err) {
-            alert(err.response?.data?.message || 'Could not delete post.');
+            if (pendingDelete.type === 'post') {
+                await api.delete(`/posts/${pendingDelete.id}`);
+                setPosts((prev) => prev.filter((p) => p.id !== pendingDelete.id));
+            } else {
+                await api.delete(`/resources/${pendingDelete.id}`);
+                setResources((prev) => prev.filter((r) => r.id !== pendingDelete.id));
+            }
+            setPendingDelete(null);
+        } finally {
+            setDeleting(false);
         }
     };
 
@@ -102,40 +117,7 @@ export default function SearchPage() {
         <div className="space-y-4">
             {/* Top Search Bar + Filters (no boxy card) */}
             <div className="space-y-3">
-                <div className="relative flex items-center">
-                    <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none"
-                    >
-                        <circle cx="11" cy="11" r="8" />
-                        <path d="m21 21-4.3-4.3" />
-                    </svg>
-                    <input
-                        type="text"
-                        placeholder="Search Utkal Campus..."
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        className="w-full pl-10 pr-9 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    {query && (
-                        <button
-                            type="button"
-                            onClick={() => setQuery('')}
-                            aria-label="Clear search"
-                            className="absolute right-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs"
-                        >
-                            ✕
-                        </button>
-                    )}
-                </div>
-
-                {/* Filters just like Home Page */}
+                                {/* Filters just like Home Page */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
                     {EXPLORE_TABS.map((tab) => (
                         <button
@@ -180,11 +162,7 @@ export default function SearchPage() {
                                 <ResourceCard
                                     key={`res-${doc.id}`}
                                     doc={doc}
-                                    onDelete={async () => {
-                                        if (!window.confirm('Delete this document?')) return;
-                                        await api.delete(`/resources/${doc.id}`);
-                                        setResources((prev) => prev.filter((r) => r.id !== doc.id));
-                                    }}
+                                    onDelete={() => setPendingDelete({ type: 'resource', id: doc.id })}
                                 />
                             ))}
                         </div>
@@ -200,6 +178,17 @@ export default function SearchPage() {
                     ))}
                 </div>
             )}
+            <ConfirmModal
+                isOpen={Boolean(pendingDelete)}
+                title={pendingDelete?.type === 'post' ? 'Delete this post?' : 'Delete this document?'}
+                message="This action cannot be undone."
+                cancelLabel={pendingDelete?.type === 'post' ? 'Keep post' : 'Keep document'}
+                confirmLabel={pendingDelete?.type === 'post' ? 'Delete post' : 'Delete document'}
+                destructive
+                loading={deleting}
+                onCancel={() => setPendingDelete(null)}
+                onConfirm={confirmPendingDelete}
+            />
         </div>
     );
 }

@@ -8,13 +8,17 @@ import java.time.LocalDateTime;
 
 public record PostResponse (
     Long id,
+    String publicId,
     String title,
     String content,
     PostCategory category,
     PostVisibility visibility,
     String department,
     boolean anonymous,
+    Long authorId,
+    String authorUsername,
     String authorName,
+    String authorAvatarUrl,
     LostFoundStatus lostFoundStatus,
     String imageUrl,
     long likeCount,

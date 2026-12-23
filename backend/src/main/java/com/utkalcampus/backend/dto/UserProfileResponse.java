@@ -6,13 +6,18 @@ import java.util.List;
 public record UserProfileResponse(
         Long id,
         String campusId,
+        String username,
         String fullName,
-        String email,
+        String bio,
+        String profilePictureUrl,
+        String bannerImageUrl,
         String department,
-        String studyYear,
-        Integer semester,
+        String course,
+        Integer startingYear,
+        Integer passingOutYear,
         String role,
         LocalDateTime joinedAt,
+        LocalDateTime nameChangedAt,
         List<PostResponse> myPosts,
         List<ResourceResponse> myResources
 ){

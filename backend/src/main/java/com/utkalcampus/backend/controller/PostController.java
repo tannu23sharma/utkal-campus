@@ -14,6 +14,11 @@ import org.springframework.http.MediaType;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.nio.file.*;
+import com.utkalcampus.backend.dto.MediaAttachment;
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
+import java.util.ArrayList;
+import java.util.Set;
 import java.util.UUID;
 import java.util.List;
 import java.util.Map;
@@ -26,18 +31,24 @@ public class PostController {
     private final PostRepository postRepository;
     private final PostLikeRepository postLikeRepository;
     private final CommentRepository commentRepository;
+    private final CommentLikeRepository commentLikeRepository;
+    private final CommentBookmarkRepository commentBookmarkRepository;
     private final UserRepository userRepository;
 
     public PostController(
             PostRepository postRepository,
             PostLikeRepository postLikeRepository,
             CommentRepository commentRepository,
+            CommentLikeRepository commentLikeRepository,
+            CommentBookmarkRepository commentBookmarkRepository,
             UserRepository userRepository,
             NotificationRepository notificationRepository
     ) {
         this.postRepository = postRepository;
         this.postLikeRepository = postLikeRepository;
         this.commentRepository = commentRepository;
+        this.commentLikeRepository = commentLikeRepository;
+        this.commentBookmarkRepository = commentBookmarkRepository;
         this.userRepository = userRepository;
         this.notificationRepository = notificationRepository;
     }
@@ -92,7 +103,7 @@ public class PostController {
                 .category(category)
                 .visibility(visibility)
                 .department(targetDepartment)
-                .anonymous(anonymous)
+                .anonymous(false)
                 .lostFoundStatus(initialStatus)
                 .imageUrl(savedImageUrl)
                 .author(currentUser)
@@ -121,6 +132,7 @@ public class PostController {
         };
         return postRepository.findFeedPosts(visibility, deptFilter, category, trimmedSearch, since)
                 .stream()
+                .limit(30)
                 .map(post -> toPostResponse(post, currentUser))
                 .toList();
     }
@@ -196,17 +208,85 @@ public class PostController {
                 .toList();
     }
 
+    private static final Gson MEDIA_GSON = new Gson();
+    private static final Set<String> ALLOWED_COMMENT_MIME = Set.of(
+            "image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"
+    );
+
+    @PostMapping("/{postId}/comments/media")
+    public ResponseEntity<List<MediaAttachment>> uploadCommentMedia(
+            @PathVariable Long postId,
+            @RequestParam("files") MultipartFile[] files,
+            Authentication auth
+    ) throws IOException {
+        getCurrentUser(auth);
+        postRepository.findById(postId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+
+        if (files == null || files.length == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No files provided");
+        }
+
+        Files.createDirectories(Paths.get("uploads"));
+        List<MediaAttachment> uploaded = new ArrayList<>();
+
+        for (MultipartFile file : files) {
+            if (file.isEmpty()) continue;
+            String mime = file.getContentType();
+            if (mime == null || !ALLOWED_COMMENT_MIME.contains(mime.toLowerCase())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported file type: " + mime);
+            }
+            boolean isVideo = mime.toLowerCase().startsWith("video/");
+            long maxBytes = isVideo ? 25L * 1024 * 1024 : 10L * 1024 * 1024;
+            if (file.getSize() > maxBytes) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File exceeds size limit");
+            }
+
+            String ext = "";
+            String originalName = file.getOriginalFilename();
+            if (originalName != null && originalName.contains(".")) {
+                ext = originalName.substring(originalName.lastIndexOf("."));
+            }
+            String fileName = UUID.randomUUID() + ext;
+            Files.copy(file.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+
+            uploaded.add(new MediaAttachment(
+                    "/uploads/" + fileName,
+                    isVideo ? "video" : "image",
+                    mime,
+                    file.getSize()
+            ));
+        }
+
+        return ResponseEntity.ok(uploaded);
+    }
+
     // 5. Add a Reply/Comment to a Post
     @PostMapping("/{postId}/comments")
     @Transactional
     public ResponseEntity<CommentResponse> addComment(
             @PathVariable Long postId,
-            @Valid @RequestBody CreateCommentRequest req,
+            @RequestBody CreateCommentRequest req,
             Authentication auth
     ) {
         User currentUser = getCurrentUser(auth);
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+
+        String trimmedContent = req.content() != null ? req.content().trim() : "";
+        List<MediaAttachment> mediaList = req.media() != null ? req.media() : List.of();
+        if (trimmedContent.isEmpty() && mediaList.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Comment must have text or media");
+        }
+
+        String mediaJson = null;
+        if (!mediaList.isEmpty()) {
+            try {
+                mediaJson = MEDIA_GSON.toJson(mediaList);
+            } catch (Exception e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid media payload");
+            }
+        }
 
         Comment parentComment = null;
         String replyToName = null;
@@ -226,7 +306,8 @@ public class PostController {
         }
 
         Comment comment = Comment.builder()
-                .content(req.content().trim())
+                .content(trimmedContent)
+                .mediaJson(mediaJson)
                 .replyToName(replyToName)
                 .post(post)
                 .parentComment(parentComment)
@@ -258,16 +339,75 @@ public class PostController {
 
     private CommentResponse toCommentResponse(Comment c, List<CommentResponse> replies, User currentUser) {
         boolean isAuthor = currentUser != null && c.getAuthor().getId().equals(currentUser.getId());
+        List<MediaAttachment> media = List.of();
+        if (c.getMediaJson() != null && !c.getMediaJson().isBlank()) {
+            try {
+                media = MEDIA_GSON.fromJson(c.getMediaJson(), new TypeToken<List<MediaAttachment>>() {}.getType());
+            } catch (Exception ignored) {
+                media = List.of();
+            }
+        }
+        long likeCount = commentLikeRepository.countByCommentId(c.getId());
+        boolean likedByCurrentUser = commentLikeRepository.existsByCommentIdAndUserId(c.getId(), currentUser.getId());
+        long bookmarkCount = commentBookmarkRepository.countByCommentId(c.getId());
+        boolean bookmarkedByCurrentUser = commentBookmarkRepository.existsByCommentIdAndUserId(c.getId(), currentUser.getId());
         return new CommentResponse(
                 c.getId(),
+                c.getPublicId(),
                 c.getContent(),
+                c.getAuthor().getId(),
+                c.getAuthor().getUsername(),
                 c.getAuthor().getFullName(),
+                c.getAuthor().getProfilePictureUrl(),
                 c.getReplyToName(),
                 c.getParentComment() != null ? c.getParentComment().getId() : null,
                 isAuthor,
+                likeCount,
+                likedByCurrentUser,
+                bookmarkCount,
+                bookmarkedByCurrentUser,
                 replies,
+                media,
                 c.getCreatedAt()
         );
+    }
+
+    @PostMapping("/comments/{commentId}/like")
+    @Transactional
+    public Map<String, Object> toggleCommentLike(@PathVariable Long commentId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
+        Comment comment = commentRepository.findById(commentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comment not found"));
+        var existing = commentLikeRepository.findByCommentIdAndUserId(commentId, currentUser.getId());
+        boolean liked;
+        if (existing.isPresent()) {
+            commentLikeRepository.delete(existing.get());
+            liked = false;
+        } else {
+            commentLikeRepository.save(CommentLike.builder().comment(comment).user(currentUser).build());
+            liked = true;
+        }
+        long count = commentLikeRepository.countByCommentId(commentId);
+        return Map.of("liked", liked, "likeCount", count);
+    }
+
+    @PostMapping("/comments/{commentId}/bookmark")
+    @Transactional
+    public Map<String, Object> toggleCommentBookmark(@PathVariable Long commentId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
+        Comment comment = commentRepository.findById(commentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comment not found"));
+        var existing = commentBookmarkRepository.findByCommentIdAndUserId(commentId, currentUser.getId());
+        boolean bookmarked;
+        if (existing.isPresent()) {
+            commentBookmarkRepository.delete(existing.get());
+            bookmarked = false;
+        } else {
+            commentBookmarkRepository.save(CommentBookmark.builder().comment(comment).user(currentUser).build());
+            bookmarked = true;
+        }
+        long count = commentBookmarkRepository.countByCommentId(commentId);
+        return Map.of("bookmarked", bookmarked, "bookmarkCount", count);
     }
     @DeleteMapping("/comments/{commentId}")
     @Transactional
@@ -365,13 +505,17 @@ public class PostController {
 
         return new PostResponse(
                 post.getId(),
+                post.getPublicId(),
                 post.getTitle(),
                 post.getContent(),
                 post.getCategory(),
                 post.getVisibility(),
                 post.getDepartment(),
-                post.isAnonymous(),
-                post.isAnonymous() ? "Anonymous Student" : post.getAuthor().getFullName(),
+                false,
+                post.getAuthor().getId(),
+                post.getAuthor().getUsername(),
+                post.getAuthor().getFullName(),
+                post.getAuthor().getProfilePictureUrl(),
                 post.getLostFoundStatus(),
                 post.getImageUrl(),
                 likes,

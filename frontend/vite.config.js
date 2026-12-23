@@ -21,7 +21,7 @@ export default defineConfig({
     },
   },
   preview: {
-    allowedHosts: ['.trycloudflare.com'],
+    allowedHosts: ['.trycloudflare.com', 'k9x4m2p7q8v3n6t1w5z8b2d4f6h7j9.kulesika.in'],
     proxy: {
       '/api': {
         target: 'http://localhost:8080',

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { AltArrowLeftLinearIcon, CropLinearIcon, TrashBinTrashLinearIcon } from '@solar-icons/react';
+import ConfirmModal from './ConfirmModal';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -23,9 +25,10 @@ export default function ImageGalleryModal({
 
     // Cropper state
     const [zoom, setZoom] = useState(1);
+    const [rotation, setRotation] = useState(0);
     const [offset, setOffset] = useState({ x: 0, y: 0 });
-    const [dragging, setDragging] = useState(false);
-    const dragStartRef = useRef({ x: 0, y: 0 });
+    const pointersRef = useRef(new Map());
+    const gestureRef = useRef(null);
     const imgRef = useRef(null);
     const fileInputRef = useRef(null);
 
@@ -72,6 +75,7 @@ export default function ImageGalleryModal({
         reader.onload = () => {
             setDraftUrl(reader.result);
             setZoom(1);
+            setRotation(0);
             setOffset({ x: 0, y: 0 });
             setMode('crop');
         };
@@ -83,27 +87,122 @@ export default function ImageGalleryModal({
         setError('');
         setDraftUrl(imageUrl);
         setZoom(1);
+        setRotation(0);
         setOffset({ x: 0, y: 0 });
         setMode('crop');
     };
 
-    const handlePointerDown = (e) => {
-        setDragging(true);
-        dragStartRef.current = {
-            x: e.clientX - offset.x,
-            y: e.clientY - offset.y,
+    const clampOffset = (nextOffset, nextZoom) => {
+        const previewW = isAvatar ? 280 : 360;
+        const previewH = isAvatar ? 280 : 120;
+        const img = imgRef.current;
+        if (!img || !img.naturalWidth || !img.naturalHeight) return nextOffset;
+        const renderedW = previewW * nextZoom;
+        const renderedH = (previewW * (img.naturalHeight / img.naturalWidth)) * nextZoom;
+        const maxX = Math.max(0, (renderedW - previewW) / 2);
+        const maxY = Math.max(0, (renderedH - previewH) / 2);
+        return {
+            x: Math.min(maxX, Math.max(-maxX, nextOffset.x)),
+            y: Math.min(maxY, Math.max(-maxY, nextOffset.y)),
         };
     };
 
-    const handlePointerMove = (e) => {
-        if (!dragging) return;
-        setOffset({
-            x: e.clientX - dragStartRef.current.x,
-            y: e.clientY - dragStartRef.current.y,
-        });
+    const getTwoPointerMetrics = (pts) => {
+        const [a, b] = pts;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        return {
+            dist: Math.hypot(dx, dy),
+            angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+            cx: (a.x + b.x) / 2,
+            cy: (a.y + b.y) / 2,
+        };
     };
 
-    const handlePointerUp = () => setDragging(false);
+    const handlePointerDown = (e) => {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const pts = Array.from(pointersRef.current.values());
+        if (pts.length === 1) {
+            gestureRef.current = {
+                type: 'pan',
+                startX: pts[0].x - offset.x,
+                startY: pts[0].y - offset.y,
+            };
+        } else if (pts.length >= 2) {
+            const m = getTwoPointerMetrics(pts);
+            gestureRef.current = {
+                type: 'pinch',
+                startDist: m.dist || 1,
+                startAngle: m.angle,
+                startZoom: zoom,
+                startRotation: rotation,
+                startCx: m.cx,
+                startCy: m.cy,
+                startOffsetX: offset.x,
+                startOffsetY: offset.y,
+            };
+        }
+    };
+
+    const handlePointerMove = (e) => {
+        if (!pointersRef.current.has(e.pointerId)) return;
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const pts = Array.from(pointersRef.current.values());
+        const g = gestureRef.current;
+        if (!g) return;
+
+        if (pts.length === 1 && g.type === 'pan') {
+            setOffset(
+                clampOffset(
+                    {
+                        x: pts[0].x - g.startX,
+                        y: pts[0].y - g.startY,
+                    },
+                    zoom
+                )
+            );
+        } else if (pts.length >= 2 && g.type === 'pinch') {
+            const m = getTwoPointerMetrics(pts);
+            const nextZoom = Math.min(5, Math.max(1, g.startZoom * (m.dist / g.startDist)));
+            const nextRotation = g.startRotation + (m.angle - g.startAngle);
+            setZoom(nextZoom);
+            setRotation(nextRotation);
+            setOffset(
+                clampOffset(
+                    {
+                        x: g.startOffsetX + (m.cx - g.startCx),
+                        y: g.startOffsetY + (m.cy - g.startCy),
+                    },
+                    nextZoom
+                )
+            );
+        }
+    };
+
+    const handlePointerUp = (e) => {
+        pointersRef.current.delete(e.pointerId);
+        const pts = Array.from(pointersRef.current.values());
+        if (pts.length === 1) {
+            gestureRef.current = {
+                type: 'pan',
+                startX: pts[0].x - offset.x,
+                startY: pts[0].y - offset.y,
+            };
+        } else if (pts.length === 0) {
+            gestureRef.current = null;
+        }
+    };
+
+    const handleWheel = (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.08 : 0.92;
+        setZoom((z) => {
+            const nextZoom = Math.min(5, Math.max(1, z * factor));
+            setOffset((o) => clampOffset(o, nextZoom));
+            return nextZoom;
+        });
+    };
 
     const handleApplyCrop = () => {
         const img = imgRef.current;
@@ -130,11 +229,13 @@ export default function ImageGalleryModal({
 
         const drawW = img.naturalWidth * totalScale * ratio;
         const drawH = img.naturalHeight * totalScale * ratio;
-        const drawX = (outW - drawW) / 2 + offset.x * ratio;
-        const drawY = (outH - drawH) / 2 + offset.y * ratio;
 
         try {
-            ctx.drawImage(img, drawX, drawY, drawW, drawH);
+            ctx.save();
+            ctx.translate(outW / 2 + offset.x * ratio, outH / 2 + offset.y * ratio);
+            ctx.rotate((rotation * Math.PI) / 180);
+            ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+            ctx.restore();
             const resultUrl = canvas.toDataURL('image/jpeg', 0.88);
             onSave(resultUrl);
             setMode('view');
@@ -157,19 +258,38 @@ export default function ImageGalleryModal({
             aria-label={title}
         >
             {/* Top Bar */}
-            <div className="flex items-center justify-between px-4 py-3 text-white border-b border-white/10">
+            <div className="flex items-center justify-between px-4 py-3 text-white">
                 <button
                     type="button"
                     onClick={onClose}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-sm font-medium transition"
+                    aria-label="Back"
+                    className="w-10 h-10 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 transition"
                 >
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                        <path d="m15 18-6-6 6-6" />
-                    </svg>
-                    Back
+                    <AltArrowLeftLinearIcon className="w-4 h-4" />
                 </button>
                 <span className="text-sm font-semibold tracking-wide">{title}</span>
-                <div className="w-16" />
+                {canEdit && imageUrl && mode !== 'crop' ? (
+                    <div className="flex items-center gap-1">
+                        <button
+                            type="button"
+                            onClick={handleStartCropExisting}
+                            aria-label="Crop photo"
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition"
+                        >
+                            <CropLinearIcon className="w-4 h-4" />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setConfirmRemove(true)}
+                            aria-label="Remove photo"
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-rose-400 hover:text-rose-300 hover:bg-rose-500/20 transition"
+                        >
+                            <TrashBinTrashLinearIcon className="w-4 h-4" />
+                        </button>
+                    </div>
+                ) : (
+                    <div className="w-16" />
+                )}
             </div>
 
             {/* Inline Error */}
@@ -180,68 +300,53 @@ export default function ImageGalleryModal({
             )}
 
             {/* Center Stage */}
-            <div
-                className="flex-1 flex items-center justify-center p-4 overflow-hidden"
-                onClick={(e) => {
-                    if (e.target === e.currentTarget && mode === 'view') onClose();
-                }}
-            >
+            <div className="flex-1 flex items-center justify-center py-4 overflow-hidden">
                 {mode === 'crop' && activeSrc ? (
-                    <div className="flex flex-col items-center gap-4">
-                        <div
-                            className={`relative overflow-hidden border-2 border-white/80 bg-slate-900 cursor-grab active:cursor-grabbing touch-none ${
-                                isAvatar ? 'w-[280px] h-[280px] rounded-full' : 'w-[360px] h-[120px] rounded-xl'
-                            }`}
-                            onPointerDown={handlePointerDown}
-                            onPointerMove={handlePointerMove}
-                            onPointerUp={handlePointerUp}
-                            onPointerLeave={handlePointerUp}
-                        >
-                            <img
-                                ref={imgRef}
-                                src={activeSrc}
-                                alt="Crop preview"
-                                crossOrigin="anonymous"
-                                draggable={false}
-                                className="absolute top-1/2 left-1/2 max-w-none pointer-events-none"
-                                style={{
-                                    transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${zoom})`,
-                                    transformOrigin: 'center',
-                                    width: isAvatar ? '280px' : '360px',
-                                    height: 'auto',
-                                }}
+                    <div
+                        className="relative w-full h-[65vh] overflow-hidden flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                        onPointerDown={handlePointerDown}
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={handlePointerUp}
+                        onPointerCancel={handlePointerUp}
+                        onWheel={handleWheel}
+                    >
+                        <img
+                            ref={imgRef}
+                            src={activeSrc}
+                            alt="Crop preview"
+                            crossOrigin="anonymous"
+                            draggable={false}
+                            className="max-w-none pointer-events-none select-none"
+                            style={{
+                                transform: `translate(${offset.x}px, ${offset.y}px) rotate(${rotation}deg) scale(${zoom})`,
+                                transformOrigin: 'center',
+                                width: isAvatar ? '280px' : '360px',
+                                height: 'auto',
+                            }}
+                        />
+                        {isAvatar ? (
+                            <>
+                                <div
+                                    className="pointer-events-none absolute w-[280px] h-[280px] border border-white/60"
+                                    style={{ boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.55)' }}
+                                />
+                                <div className="pointer-events-none absolute w-[280px] h-[280px] rounded-full border-2 border-white/85" />
+                            </>
+                        ) : (
+                            <div
+                                className="pointer-events-none absolute w-[360px] h-[120px] rounded-xl border-2 border-white/85"
+                                style={{ boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.55)' }}
                             />
-                        </div>
-                        <div className="flex items-center gap-3 text-white text-xs w-64">
-                            <span>Zoom</span>
-                            <input
-                                type="range"
-                                min="1"
-                                max="3"
-                                step="0.05"
-                                value={zoom}
-                                onChange={(e) => setZoom(parseFloat(e.target.value))}
-                                className="flex-1 accent-indigo-500"
-                            />
-                        </div>
+                        )}
                     </div>
                 ) : activeSrc ? (
                     <img
                         src={activeSrc}
                         alt={title}
-                        className={`max-h-[70vh] max-w-[92vw] object-contain ${
-                            isAvatar ? 'rounded-2xl' : 'rounded-xl'
-                        }`}
+                        className="w-full max-h-[75vh] object-contain"
                     />
                 ) : (
-                    <div className="text-center text-slate-400 space-y-2">
-                        <div
-                            className={`mx-auto bg-white/10 border border-white/20 flex items-center justify-center text-white/60 ${
-                                isAvatar ? 'w-32 h-32 rounded-full text-3xl' : 'w-64 h-24 rounded-xl text-sm'
-                            }`}
-                        >
-                            {isAvatar ? 'No Photo' : 'No Background Image'}
-                        </div>
+                    <div className="text-center text-slate-400 py-8">
                         <p className="text-xs text-slate-400">
                             {canEdit ? 'Upload an image below to set one.' : 'No image uploaded.'}
                         </p>
@@ -251,7 +356,7 @@ export default function ImageGalleryModal({
 
             {/* Bottom Action Bar (Own Profile Only) */}
             {canEdit && (
-                <div className="px-4 py-4 border-t border-white/10 bg-black/60 flex flex-wrap items-center justify-center gap-3">
+                <div className="px-4 py-4 bg-black/60 flex flex-wrap items-center justify-center gap-3">
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -280,56 +385,35 @@ export default function ImageGalleryModal({
                                 Save
                             </button>
                         </>
-                    ) : confirmRemove ? (
-                        <div className="flex items-center gap-2">
-                            <span className="text-xs text-rose-300 mr-1">Remove {title.toLowerCase()}?</span>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    onRemove();
-                                    setConfirmRemove(false);
-                                }}
-                                className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition"
-                            >
-                                Confirm
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setConfirmRemove(false)}
-                                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
-                            >
-                                Cancel
-                            </button>
-                        </div>
                     ) : (
-                        <>
-                            <button
-                                type="button"
-                                disabled={!imageUrl}
-                                onClick={handleStartCropExisting}
-                                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition"
-                            >
-                                Crop
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => fileInputRef.current?.click()}
-                                className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
-                            >
-                                Upload / Set new
-                            </button>
-                            <button
-                                type="button"
-                                disabled={!imageUrl}
-                                onClick={() => setConfirmRemove(true)}
-                                className="px-4 py-2 rounded-full bg-rose-600/80 hover:bg-rose-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition"
-                            >
-                                Remove
-                            </button>
-                        </>
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+                        >
+                            Set new
+                        </button>
                     )}
                 </div>
             )}
+
+            <ConfirmModal
+                isOpen={confirmRemove}
+                title={isAvatar ? 'Remove your profile photo?' : 'Remove your background image?'}
+                message={
+                    isAvatar
+                        ? 'Your account will revert to your initials.'
+                        : 'Your profile header will revert to the default background.'
+                }
+                cancelLabel={isAvatar ? 'Keep photo' : 'Keep background'}
+                confirmLabel={isAvatar ? 'Delete photo' : 'Delete background'}
+                destructive
+                onCancel={() => setConfirmRemove(false)}
+                onConfirm={() => {
+                    onRemove();
+                    setConfirmRemove(false);
+                }}
+            />
         </div>
     );
 }
