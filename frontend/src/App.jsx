@@ -5,6 +5,8 @@ import Home from './pages/Home';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import CompleteProfile from './pages/CompleteProfile';
+import ConfirmEmail from './pages/ConfirmEmail';
+import OAuthCallback from './pages/OAuthCallback';
 import PostDetail from './pages/PostDetail';
 import PostReply from './pages/PostReply';
 import AnnouncementDetail from './pages/AnnouncementDetail';
@@ -58,6 +60,8 @@ export default function App() {
                 <Routes>
                 <Route path="/register" element={<Register />} />
                 <Route path="/login" element={<Login />} />
+                <Route path="/confirm-email" element={<ConfirmEmail />} />
+                <Route path="/oauth2/callback" element={<OAuthCallback />} />
                 <Route
                     path="/complete-profile"
                     element={

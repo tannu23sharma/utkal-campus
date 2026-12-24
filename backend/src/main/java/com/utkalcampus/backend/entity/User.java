@@ -58,6 +58,13 @@ public class User {
     @Column(nullable = false)
     private boolean profileCompleted = true;
 
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean emailVerified = true;
+
+    private String oauthProvider;
+    private String oauthSubject;
+
     @Column(unique = true)
     private String campusId;
 

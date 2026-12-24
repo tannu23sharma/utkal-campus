@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import DepartmentSelect from '../components/DepartmentSelect';
-import ThemeToggle from '../components/ThemeToggle';
 
 export default function CompleteProfile() {
     const navigate = useNavigate();
@@ -61,16 +60,13 @@ export default function CompleteProfile() {
     return (
         <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 transition-colors">
             <div className="max-w-md w-full bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800">
-                <div className="flex items-start justify-between gap-2">
-                    <div>
-                        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                            Complete Your Profile
-                        </h1>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                            Tell us your Utkal University department and course details
-                        </p>
-                    </div>
-                    <ThemeToggle />
+                <div>
+                    <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                        Complete Your Profile
+                    </h1>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                        Tell us your Utkal University department and course details
+                    </p>
                 </div>
 
                 {error && (

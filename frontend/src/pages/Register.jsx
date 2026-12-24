@@ -1,170 +1,254 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { GoogleLogin } from '@react-oauth/google';
+import { Link } from 'react-router-dom';
+import { AltArrowLeftLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
-import ThemeToggle from '../components/ThemeToggle';
-import DepartmentSelect from '../components/DepartmentSelect';
+import { FloatingInput } from '../components/FloatingField';
+import OAuthButtons from '../components/OAuthButtons';
+import { useAuthKeyboardFocus } from '../utils/useAuthKeyboardFocus';
 
 export default function Register() {
-    const navigate = useNavigate();
+    const [step, setStep] = useState(1);
     const [form, setForm] = useState({
         fullName: '',
         email: '',
         password: '',
-        department: 'Computer Science & Applications',
-        course: '',
-        startingYear: '',
-        passingOutYear: '',
+        confirmPassword: '',
     });
     const [error, setError] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [pendingEmail, setPendingEmail] = useState('');
+    const [resendStatus, setResendStatus] = useState('');
+    const [resending, setResending] = useState(false);
+    const { hideBelowButton, inputFocusProps, submitButtonProps } = useAuthKeyboardFocus();
+
+    const handleStep1 = (e) => {
+        e.preventDefault();
+        setError('');
+        const name = form.fullName.trim();
+        const email = form.email.trim();
+        if (!name) {
+            setError('Please enter your full name.');
+            return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setError('Please enter a valid email address.');
+            return;
+        }
+        setStep(2);
+    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (submitting) return;
         setError('');
-        const start = form.startingYear ? Number(form.startingYear) : null;
-        const end = form.passingOutYear ? Number(form.passingOutYear) : null;
-        if (start && end && end < start) {
-            setError('Year of Passing Out must be greater than or equal to Starting Year.');
+        if (form.password.length < 8) {
+            setError('Password must be at least 8 characters.');
             return;
         }
+        if (form.password !== form.confirmPassword) {
+            setError('Passwords do not match.');
+            return;
+        }
+        setSubmitting(true);
         try {
             const { data } = await api.post('/auth/register', {
-                ...form,
-                course: form.course.trim() || null,
-                startingYear: start,
-                passingOutYear: end,
+                fullName: form.fullName.trim(),
+                email: form.email.trim(),
+                password: form.password,
             });
-            localStorage.setItem('token', data.token);
-            localStorage.setItem('user', JSON.stringify(data));
-            navigate('/', { replace: true });
+            setPendingEmail(data?.email || form.email.trim().toLowerCase());
         } catch (err) {
             setError(err.response?.data?.error || 'Registration failed. Check all fields.');
+        } finally {
+            setSubmitting(false);
         }
     };
 
-    const handleGoogleSuccess = async (credentialResponse) => {
-        setError('');
+    const handleResend = async () => {
+        if (!pendingEmail || resending) return;
+        setResending(true);
+        setResendStatus('');
         try {
-            const { data } = await api.post('/auth/google', {
-                credential: credentialResponse.credential,
-                mode: 'REGISTER',
-            });
-            localStorage.setItem('token', data.token);
-            localStorage.setItem('user', JSON.stringify(data));
-            navigate('/', { replace: true });
+            const { data } = await api.post('/auth/resend-confirmation', { email: pendingEmail });
+            setResendStatus(data?.message || 'Confirmation email sent.');
         } catch (err) {
-            setError(err.response?.data?.error || 'Google sign-up failed');
+            setResendStatus(err.response?.data?.error || 'Could not resend confirmation email.');
+        } finally {
+            setResending(false);
         }
     };
 
     const inputClass =
-        'w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm';
+        '!bg-white dark:!bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:focus:ring-indigo-400/40';
 
-    return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 transition-colors">
-            <div className="max-w-md w-full bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800">
-                <div className="flex items-start justify-between gap-2">
-                    <div>
+    if (pendingEmail) {
+        return (
+            <div className="h-dvh overflow-hidden flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-5 py-2 transition-colors">
+                <div className="max-w-sm w-full min-h-0 space-y-3.5">
+                    <div className="min-w-0">
                         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                            Join Utkal Campus
+                            Check your email
                         </h1>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                            Vani Vihar student network &amp; academic hub
+                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 break-words">
+                            We sent a confirmation link to{' '}
+                            <span className="font-medium text-slate-800 dark:text-slate-200 break-all">
+                                {pendingEmail}
+                            </span>
+                            . Confirm your email to activate your account.
                         </p>
                     </div>
-                    <ThemeToggle />
+
+                    {resendStatus && (
+                        <div className="p-3 text-sm bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-lg">
+                            {resendStatus}
+                        </div>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={handleResend}
+                        disabled={resending}
+                        className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium rounded-lg text-sm transition"
+                    >
+                        {resending ? 'Sending...' : 'Resend confirmation email'}
+                    </button>
+
+                    <p className="text-center text-sm text-slate-600 dark:text-slate-400">
+                        Already confirmed?{' '}
+                        <Link to="/login" className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline">
+                            Log in
+                        </Link>
+                    </p>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="h-dvh overflow-hidden flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-5 py-2 transition-colors">
+            <div className="max-w-sm w-full min-h-0">
+                <div className="flex items-start gap-2 min-w-0">
+                    {step === 2 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setError('');
+                                setStep(1);
+                            }}
+                            aria-label="Back to step 1"
+                            className="mt-0.5 -ml-2 w-8 h-8 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                        >
+                            <AltArrowLeftLinearIcon className="w-5 h-5" />
+                        </button>
+                    )}
+                    <div className="min-w-0">
+                        <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
+                            {step === 1 ? 'Join Utkal Campus' : 'Set your password'}
+                        </h1>
+                        {step === 2 && (
+                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {form.email.trim()}
+                            </p>
+                        )}
+                    </div>
                 </div>
 
                 {error && (
-                    <div className="mt-4 p-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
+                    <div className="mt-3 p-2.5 text-xs sm:text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
                         {error}
                     </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-                    <input
-                        type="text"
-                        placeholder="Full Name"
-                        required
-                        className={inputClass}
-                        value={form.fullName}
-                        onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                    />
-                    <input
-                        type="email"
-                        placeholder="University Email"
-                        required
-                        className={inputClass}
-                        value={form.email}
-                        onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    />
-                    <input
-                        type="password"
-                        placeholder="Password (min 8 characters)"
-                        required
-                        minLength={8}
-                        className={inputClass}
-                        value={form.password}
-                        onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    />
-                    <DepartmentSelect
-                        value={form.department}
-                        onChange={(e) => setForm({ ...form, department: e.target.value })}
-                        className={inputClass}
-                    />
-                    <input
-                        type="text"
-                        placeholder="Course"
-                        className={inputClass}
-                        value={form.course}
-                        onChange={(e) => setForm({ ...form, course: e.target.value })}
-                    />
-                    <div className="grid grid-cols-2 gap-3">
-                        <input
-                            type="number"
-                            placeholder="Starting Year"
-                            min={1950}
-                            max={2100}
-                            className={inputClass}
-                            value={form.startingYear}
-                            onChange={(e) => setForm({ ...form, startingYear: e.target.value })}
-                        />
-                        <input
-                            type="number"
-                            placeholder="Passing Out"
-                            min={1950}
-                            max={2100}
-                            className={inputClass}
-                            value={form.passingOutYear}
-                            onChange={(e) => setForm({ ...form, passingOutYear: e.target.value })}
-                        />
-                    </div>
-                    <button
-                        type="submit"
-                        className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg text-sm transition"
-                    >
-                        Create Account
-                    </button>
-                </form>
+                {step === 1 ? (
+                    <>
+                        <form onSubmit={handleStep1} className="mt-4 space-y-3">
+                            <FloatingInput
+                                id="reg-full-name"
+                                label="Name"
+                                type="text"
+                                autoComplete="name"
+                                required
+                                className={inputClass}
+                                value={form.fullName}
+                                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                                {...inputFocusProps}
+                            />
+                            <FloatingInput
+                                id="reg-email"
+                                label="Email ID"
+                                type="email"
+                                autoComplete="email"
+                                required
+                                className={inputClass}
+                                value={form.email}
+                                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                                {...inputFocusProps}
+                            />
+                            <button
+                                type="submit"
+                                {...submitButtonProps}
+                                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg text-sm transition"
+                            >
+                                Continue
+                            </button>
+                        </form>
 
-                <div className="mt-4 flex flex-col items-center">
-                    <div className="w-full flex items-center gap-2 my-3 text-xs text-slate-400">
-                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
-                        <span>OR</span>
-                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
-                    </div>
-                    <GoogleLogin
-                        onSuccess={handleGoogleSuccess}
-                        onError={() => setError('Google Sign-Up popup closed or failed')}
-                    />
-                </div>
+                        {!hideBelowButton && (
+                            <div className="mt-3 flex flex-col items-center">
+                                <div className="w-full flex items-center gap-3 my-2.5 text-xs text-slate-400">
+                                    <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                                    <span className="whitespace-nowrap">or continue with</span>
+                                    <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                                </div>
+                                <OAuthButtons mode="signup" />
+                            </div>
+                        )}
+                    </>
+                ) : (
+                    <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+                        <FloatingInput
+                            id="reg-password"
+                            label="Password (min 8 characters)"
+                            type="password"
+                            autoComplete="new-password"
+                            required
+                            minLength={8}
+                            className={inputClass}
+                            value={form.password}
+                            onChange={(e) => setForm({ ...form, password: e.target.value })}
+                            {...inputFocusProps}
+                        />
+                        <FloatingInput
+                            id="reg-confirm-password"
+                            label="Confirm Password"
+                            type="password"
+                            autoComplete="new-password"
+                            required
+                            minLength={8}
+                            className={inputClass}
+                            value={form.confirmPassword}
+                            onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                            {...inputFocusProps}
+                        />
+                        <button
+                            type="submit"
+                            disabled={submitting}
+                            {...submitButtonProps}
+                            className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium rounded-lg text-sm transition"
+                        >
+                            {submitting ? 'Creating Account...' : 'Create Account'}
+                        </button>
+                    </form>
+                )}
 
-                <p className="mt-5 text-center text-sm text-slate-600 dark:text-slate-400">
-                    Already registered?{' '}
-                    <Link to="/login" className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline">
-                        Log in
-                    </Link>
-                </p>
+                {!hideBelowButton && (
+                    <p className="mt-3.5 text-center text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                        Already registered?{' '}
+                        <Link to="/login" className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline">
+                            Log in
+                        </Link>
+                    </p>
+                )}
             </div>
         </div>
     );
