@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AltArrowLeftLinearIcon, MagnifierLinearIcon, UserLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
+import { clearAuthSession } from '../utils/authSession';
 import ThemeToggle from '../components/ThemeToggle';
 import CampusFeed from '../components/CampusFeed';
 import ResourcesVault from '../components/ResourcesVault';
@@ -185,9 +186,8 @@ export default function Home() {
     }, [fabOpen]);
 
     const handleLogout = () => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        navigate('/login');
+        clearAuthSession();
+        navigate('/login', { replace: true });
     };
 
     const goTo = (path) => {
@@ -464,7 +464,7 @@ export default function Home() {
                     {activeTab === 'REPOSITORY' && <ResourcesVault />}
                     {activeTab === 'EXPLORE' && <SearchPage />}
                     {activeTab === 'NOTIFICATIONS' && <NotificationsPage />}
-                    {activeTab === 'PROFILE' && <UserProfile />}
+                    {activeTab === 'PROFILE' && <UserProfile key={`${pathname}:${user?.id || 'anon'}`} />}
                 </div>
             </main>
 

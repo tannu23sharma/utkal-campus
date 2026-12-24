@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
+import { setAuthSession } from '../utils/authSession';
 
 export default function ConfirmEmail() {
     const [searchParams] = useSearchParams();
@@ -15,8 +16,7 @@ export default function ConfirmEmail() {
         api.post('/auth/confirm-email', { token })
             .then(({ data }) => {
                 if (cancelled) return;
-                localStorage.setItem('token', data.token);
-                localStorage.setItem('user', JSON.stringify(data));
+                setAuthSession(data);
                 setStatus('confirmed');
                 navigate(data.profileCompleted === false ? '/complete-profile' : '/', { replace: true });
             })

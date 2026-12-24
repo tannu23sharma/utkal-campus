@@ -104,7 +104,7 @@ public class AuthController {
 
             String jwt = jwtService.generateToken(user);
             return ResponseEntity.ok(
-                    new AuthResponse(jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
+                    new AuthResponse(user.getId(), user.getUsername(), jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
             );
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -181,7 +181,7 @@ public class AuthController {
 
         String jwt = jwtService.generateToken(user);
         return ResponseEntity.ok(
-                new AuthResponse(jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
+                new AuthResponse(user.getId(), user.getUsername(), jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
         );
     }
 
@@ -261,7 +261,7 @@ public class AuthController {
 
         String token = jwtService.generateToken(user);
         return ResponseEntity.ok(
-                new AuthResponse(token, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
+                new AuthResponse(user.getId(), user.getUsername(), token, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
         );
     }
 }

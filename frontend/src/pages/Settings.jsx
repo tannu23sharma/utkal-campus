@@ -4,6 +4,7 @@ import { AltArrowDownLinearIcon, AltArrowLeftLinearIcon, LockLinearIcon } from '
 import { useSmartBack } from '../utils/useSmartBack';
 import api from '../api/axios';
 import ThemeToggle from '../components/ThemeToggle';
+import { clearAuthSession } from '../utils/authSession';
 
 const LOCKOUT_MESSAGE = 'At least one sign-in method required';
 
@@ -208,8 +209,7 @@ export default function Settings() {
     };
 
     const handleLogout = () => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
+        clearAuthSession();
         navigate('/login', { replace: true });
     };
 

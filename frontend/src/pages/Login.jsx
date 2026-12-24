@@ -4,6 +4,7 @@ import api from '../api/axios';
 import { FloatingInput } from '../components/FloatingField';
 import OAuthButtons from '../components/OAuthButtons';
 import { useAuthKeyboardFocus } from '../utils/useAuthKeyboardFocus';
+import { setAuthSession } from '../utils/authSession';
 
 const DEV_ACCOUNTS = [
     {
@@ -45,8 +46,7 @@ export default function Login() {
         setResendMessage('');
         try {
             const { data } = await api.post('/auth/login', { email, password });
-            localStorage.setItem('token', data.token);
-            localStorage.setItem('user', JSON.stringify(data));
+            setAuthSession(data);
             navigate('/', { replace: true });
         } catch (err) {
             if (err.response?.status === 403 && err.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
@@ -77,8 +77,7 @@ export default function Login() {
                 email: account.email,
                 password: account.password,
             });
-            localStorage.setItem('token', data.token);
-            localStorage.setItem('user', JSON.stringify(data));
+            setAuthSession(data);
             navigate('/', { replace: true });
         } catch (err) {
             // If account doesn't exist in Supabase yet (401), auto-register it once
@@ -93,8 +92,7 @@ export default function Login() {
                         startingYear: account.startingYear,
                         passingOutYear: account.passingOutYear,
                     });
-                    localStorage.setItem('token', data.token);
-                    localStorage.setItem('user', JSON.stringify(data));
+                    setAuthSession(data);
                     navigate('/', { replace: true });
                     return;
                 } catch (regErr) {

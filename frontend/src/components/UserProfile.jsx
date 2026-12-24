@@ -56,18 +56,19 @@ export default function UserProfile() {
 
             if (isSelfResponse && data?.id) {
                 setMyUserId(data.id);
-                const nextAvatar = data.profilePictureUrl || stored.profilePictureUrl || '';
-                const nextBanner = data.bannerImageUrl || stored.bannerImageUrl || '';
-                if (nextAvatar) setAvatarPreview(nextAvatar);
-                if (nextBanner) setBannerPreview(nextBanner);
+                const nextAvatar = data.profilePictureUrl || '';
+                const nextBanner = data.bannerImageUrl || '';
+                setAvatarPreview(nextAvatar);
+                setBannerPreview(nextBanner);
+                setAvatarFailed(false);
                 localStorage.setItem(
                     'user',
                     JSON.stringify({
                         ...stored,
                         id: data.id,
                         username: data.username || stored.username,
-                        ...(nextAvatar ? { profilePictureUrl: nextAvatar } : {}),
-                        ...(nextBanner ? { bannerImageUrl: nextBanner } : {}),
+                        profilePictureUrl: nextAvatar || undefined,
+                        bannerImageUrl: nextBanner || undefined,
                     })
                 );
             } else if ((userId || cleanUsername) && !myUserId) {
@@ -75,11 +76,12 @@ export default function UserProfile() {
                     if (me?.id) {
                         setMyUserId(me.id);
                         const s = JSON.parse(localStorage.getItem('user') || '{}');
-                        const nextAvatar = me.profilePictureUrl || s.profilePictureUrl || '';
-                        const nextBanner = me.bannerImageUrl || s.bannerImageUrl || '';
+                        const nextAvatar = me.profilePictureUrl || '';
+                        const nextBanner = me.bannerImageUrl || '';
                         if (String(me.id) === String(data?.id)) {
-                            if (nextAvatar) setAvatarPreview(nextAvatar);
-                            if (nextBanner) setBannerPreview(nextBanner);
+                            setAvatarPreview(nextAvatar);
+                            setBannerPreview(nextBanner);
+                            setAvatarFailed(false);
                         }
                         localStorage.setItem(
                             'user',
@@ -87,18 +89,12 @@ export default function UserProfile() {
                                 ...s,
                                 id: me.id,
                                 username: me.username || s.username,
-                                ...(nextAvatar ? { profilePictureUrl: nextAvatar } : {}),
-                                ...(nextBanner ? { bannerImageUrl: nextBanner } : {}),
+                                profilePictureUrl: nextAvatar || undefined,
+                                bannerImageUrl: nextBanner || undefined,
                             })
                         );
                     }
                 }).catch(() => {});
-            }
-            if (isSelfResponse && avatarPreview && !data.profilePictureUrl) {
-                api.put('/profile/media', { profilePictureUrl: avatarPreview }).catch(() => {});
-            }
-            if (isSelfResponse && bannerPreview && !data.bannerImageUrl) {
-                api.put('/profile/media', { bannerImageUrl: bannerPreview }).catch(() => {});
             }
 
             const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');

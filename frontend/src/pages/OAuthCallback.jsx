@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
+import { clearAuthSession, setAuthSession } from '../utils/authSession';
 
 const ERROR_MESSAGES = {
     email_unverified:
@@ -28,30 +29,29 @@ export default function OAuthCallback() {
         if (errorCode || !token) return;
 
         let cancelled = false;
+        clearAuthSession();
         localStorage.setItem('token', token);
         api.get('/profile')
             .then(({ data }) => {
                 if (cancelled) return;
                 const needsDepartment = !data?.department;
-                localStorage.setItem(
-                    'user',
-                    JSON.stringify({
-                        id: data.id,
-                        username: data.username,
-                        email: data.email || '',
-                        fullName: data.fullName,
-                        department: data.department,
-                        role: data.role,
-                        profilePictureUrl: data.profilePictureUrl,
-                        bannerImageUrl: data.bannerImageUrl,
-                        profileCompleted: !needsDepartment,
-                    })
-                );
+                setAuthSession({
+                    token,
+                    id: data.id,
+                    username: data.username,
+                    email: data.email || '',
+                    fullName: data.fullName,
+                    department: data.department,
+                    role: data.role,
+                    profilePictureUrl: data.profilePictureUrl,
+                    bannerImageUrl: data.bannerImageUrl,
+                    profileCompleted: !needsDepartment,
+                });
                 navigate(needsDepartment ? '/complete-profile' : '/#posts', { replace: true });
             })
             .catch(() => {
                 if (cancelled) return;
-                localStorage.removeItem('token');
+                clearAuthSession();
                 setError('Could not load your profile after OAuth sign-in.');
             });
 
