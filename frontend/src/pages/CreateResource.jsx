@@ -23,7 +23,7 @@ const RESOURCE_TYPES = [
 
 export default function CreateResource() {
     const navigate = useNavigate();
-    const goBack = useSmartBack('/');
+    const goBack = useSmartBack('/#resources');
 
     const [title, setTitle] = useState('');
     const [subjectName, setSubjectName] = useState('');

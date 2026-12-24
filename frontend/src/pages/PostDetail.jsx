@@ -6,6 +6,7 @@ import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
 import ConfirmModal from '../components/ConfirmModal';
+import UrlPreviewCard from '../components/UrlPreviewCard';
 
 export default function PostDetail() {
     const { postId } = useParams();
@@ -459,6 +460,7 @@ export default function PostDetail() {
                         <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
                             {post.content}
                         </p>
+                        <UrlPreviewCard text={post.content} />
                         <div className="pt-2 flex items-center justify-between text-xs">
                             <button
                                 type="button"

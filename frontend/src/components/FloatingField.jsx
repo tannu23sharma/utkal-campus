@@ -1,13 +1,23 @@
+import { useState } from 'react';
+import { EyeClosedLinearIcon, EyeLinearIcon } from '@solar-icons/react';
+
 /**
  * Borderless floating-label input and select primitives.
  */
-export function FloatingInput({ id, label, className = '', ...props }) {
+export function FloatingInput({ id, label, type = 'text', className = '', ...props }) {
+    const isPassword = type === 'password';
+    const [visible, setVisible] = useState(false);
+    const resolvedType = isPassword && visible ? 'text' : type;
+
     return (
         <div className="relative">
             <input
                 id={id}
+                type={resolvedType}
                 placeholder=" "
-                className={`peer w-full rounded-xl bg-white dark:bg-slate-900 px-3.5 pt-5 pb-2 text-sm text-slate-900 dark:text-slate-100 transition-colors ${className}`}
+                className={`peer w-full rounded-xl bg-white dark:bg-slate-900 px-3.5 pt-5 pb-2 text-sm text-slate-900 dark:text-slate-100 transition-colors ${
+                    isPassword ? 'pr-10' : ''
+                } ${className}`}
                 {...props}
             />
             <label
@@ -16,6 +26,21 @@ export function FloatingInput({ id, label, className = '', ...props }) {
             >
                 {label}
             </label>
+            {isPassword && (
+                <button
+                    type="button"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => setVisible((v) => !v)}
+                    aria-label={visible ? `Hide ${label}` : `Show ${label}`}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 transition"
+                >
+                    {visible ? (
+                        <EyeClosedLinearIcon className="w-4 h-4" />
+                    ) : (
+                        <EyeLinearIcon className="w-4 h-4" />
+                    )}
+                </button>
+            )}
         </div>
     );
 }

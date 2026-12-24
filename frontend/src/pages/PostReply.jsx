@@ -67,7 +67,7 @@ function tiptapToMarkdown(doc) {
 export default function PostReply() {
     const { postId } = useParams();
     const navigate = useNavigate();
-    const goBack = useSmartBack('/');
+    const goBack = useSmartBack(postId ? `/posts/${postId}` : '/#posts');
     const location = useLocation();
     const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
     const fileInputRef = useRef(null);

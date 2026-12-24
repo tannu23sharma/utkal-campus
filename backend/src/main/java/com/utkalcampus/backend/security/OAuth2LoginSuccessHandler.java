@@ -1,10 +1,14 @@
 package com.utkalcampus.backend.security;
 
+import com.utkalcampus.backend.controller.SecuritySettingsController;
 import com.utkalcampus.backend.entity.Role;
 import com.utkalcampus.backend.entity.User;
+import com.utkalcampus.backend.entity.UserIdentity;
+import com.utkalcampus.backend.repository.UserIdentityRepository;
 import com.utkalcampus.backend.repository.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
@@ -30,6 +34,7 @@ import java.util.Map;
 public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private final UserRepository userRepository;
+    private final UserIdentityRepository identityRepository;
     private final JwtService jwtService;
     private final OAuth2AuthorizedClientService authorizedClientService;
     private final RestTemplate restTemplate = new RestTemplate();
@@ -39,10 +44,12 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     public OAuth2LoginSuccessHandler(
             UserRepository userRepository,
+            UserIdentityRepository identityRepository,
             JwtService jwtService,
             OAuth2AuthorizedClientService authorizedClientService
     ) {
         this.userRepository = userRepository;
+        this.identityRepository = identityRepository;
         this.jwtService = jwtService;
         this.authorizedClientService = authorizedClientService;
     }
@@ -70,38 +77,78 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
         String normalizedEmail = emailResult.email().trim().toLowerCase();
         String subject = extractSubject(provider, oauthUser);
         String displayName = extractDisplayName(oauthUser, normalizedEmail);
+        String base = trimTrailingSlash(frontendUrl);
 
-        var existingOpt = userRepository.findByEmail(normalizedEmail);
-        User user;
-        if (existingOpt.isPresent()) {
-            user = existingOpt.get();
-            if (!user.isEmailVerified()) {
-                redirectWithError(response, "unverified_local_account&email=" + urlEncode(normalizedEmail));
+        HttpSession session = request.getSession(false);
+        Long linkUserId = session != null
+                ? (Long) session.getAttribute(SecuritySettingsController.LINK_USER_SESSION_KEY)
+                : null;
+        if (session != null && linkUserId != null) {
+            session.removeAttribute(SecuritySettingsController.LINK_USER_SESSION_KEY);
+            User targetUser = userRepository.findById(linkUserId).orElse(null);
+            if (targetUser == null) {
+                response.sendRedirect(base + "/me/settings?linkError=user_not_found");
                 return;
             }
-            if (user.getOauthProvider() == null) {
-                user.setOauthProvider(provider);
-                user.setOauthSubject(subject);
-                userRepository.save(user);
+            var existingIdentity = identityRepository.findByProviderAndProviderSubject(provider, subject);
+            if (existingIdentity.isPresent() && !existingIdentity.get().getUser().getId().equals(targetUser.getId())) {
+                response.sendRedirect(base + "/me/settings?linkError=identity_already_linked");
+                return;
             }
+            upsertIdentity(targetUser, provider, subject, normalizedEmail);
+            response.sendRedirect(base + "/me/settings?linked=" + urlEncode(provider));
+            return;
+        }
+
+        User user;
+        var identityOpt = identityRepository.findByProviderAndProviderSubject(provider, subject);
+        if (identityOpt.isPresent()) {
+            user = identityOpt.get().getUser();
         } else {
-            user = User.builder()
-                    .fullName(displayName)
-                    .username(generateUniqueUsername(displayName))
-                    .email(normalizedEmail)
-                    .department(null)
-                    .role(Role.STUDENT)
-                    .profileCompleted(false)
-                    .emailVerified(true)
-                    .oauthProvider(provider)
-                    .oauthSubject(subject)
-                    .build();
-            userRepository.save(user);
+            var existingOpt = userRepository.findByEmail(normalizedEmail);
+            if (existingOpt.isPresent()) {
+                user = existingOpt.get();
+                if (!user.isEmailVerified()) {
+                    redirectWithError(response, "unverified_local_account&email=" + urlEncode(normalizedEmail));
+                    return;
+                }
+                if (user.getOauthProvider() == null) {
+                    user.setOauthProvider(provider);
+                    user.setOauthSubject(subject);
+                    userRepository.save(user);
+                }
+                upsertIdentity(user, provider, subject, normalizedEmail);
+            } else {
+                user = User.builder()
+                        .fullName(displayName)
+                        .username(generateUniqueUsername(displayName))
+                        .email(normalizedEmail)
+                        .department(null)
+                        .role(Role.STUDENT)
+                        .profileCompleted(false)
+                        .emailVerified(true)
+                        .oauthProvider(provider)
+                        .oauthSubject(subject)
+                        .build();
+                userRepository.save(user);
+                upsertIdentity(user, provider, subject, normalizedEmail);
+            }
         }
 
         String jwt = jwtService.generateToken(user);
-        String base = trimTrailingSlash(frontendUrl);
         response.sendRedirect(base + "/oauth2/callback#token=" + urlEncode(jwt));
+    }
+
+    private void upsertIdentity(User user, String provider, String subject, String email) {
+        if (identityRepository.findByUserIdAndProvider(user.getId(), provider).isPresent()) {
+            return;
+        }
+        identityRepository.save(UserIdentity.builder()
+                .user(user)
+                .provider(provider.toLowerCase())
+                .providerSubject(subject)
+                .email(email)
+                .build());
     }
 
     private VerifiedEmailResult resolveVerifiedEmail(

@@ -6,11 +6,12 @@ import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
 import { FloatingInput } from '../components/FloatingField';
 import ConfirmModal from '../components/ConfirmModal';
+import UrlPreviewCard from '../components/UrlPreviewCard';
 
 export default function AnnouncementDetail() {
     const { id } = useParams();
     const navigate = useNavigate();
-    const goBack = useSmartBack('/');
+    const goBack = useSmartBack('/#announcements');
     const location = useLocation();
 
     const [notice, setNotice] = useState(location.state?.notice || null);
@@ -163,6 +164,7 @@ export default function AnnouncementDetail() {
                         <div className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
                             {notice.content}
                         </div>
+                        <UrlPreviewCard text={notice.content} />
 
                         {(issuedBy || postedBy) && (
                             <div className="pt-4 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">

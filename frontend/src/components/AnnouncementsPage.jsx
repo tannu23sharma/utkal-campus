@@ -4,6 +4,7 @@ import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
 import { AnnouncementsSkeleton } from './Skeletons';
 import ActionBar from './ActionBar';
+import UrlPreviewCard from './UrlPreviewCard';
 
 function classifyNotice(post) {
     const text = `${post.title || ''} ${post.content || ''}`.toLowerCase();
@@ -235,6 +236,7 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
                                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
                                     {notice.content}
                                 </p>
+                                <UrlPreviewCard text={notice.content} />
 
                                 <ActionBar
                                     liked={Boolean(notice.likedByCurrentUser)}

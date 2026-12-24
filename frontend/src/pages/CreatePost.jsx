@@ -7,6 +7,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import api from '../api/axios';
 import { FloatingInput } from '../components/FloatingField';
+import UrlPreviewCard from '../components/UrlPreviewCard';
 
 function serializeInline(nodes = []) {
     return nodes
@@ -63,6 +64,7 @@ export default function CreatePost({ mode = 'post' }) {
     const [statusType, setStatusType] = useState('Lost');
     const [locationText, setLocationText] = useState('');
     const [hasText, setHasText] = useState(false);
+    const [editorText, setEditorText] = useState('');
     const [imageFile, setImageFile] = useState(null);
     const [visibility, setVisibility] = useState(
         () =>
@@ -94,7 +96,9 @@ export default function CreatePost({ mode = 'post' }) {
             },
         },
         onUpdate: ({ editor: ed }) => {
-            setHasText(Boolean(ed.getText().trim()));
+            const txt = ed.getText();
+            setHasText(Boolean(txt.trim()));
+            setEditorText(txt);
         },
     });
 
@@ -274,6 +278,7 @@ export default function CreatePost({ mode = 'post' }) {
                     </div>
                 )}
                 <EditorContent editor={editor} />
+                <UrlPreviewCard text={editorText} debounceMs={600} />
 
                 {imageFile && (
                     <div className="relative inline-block rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 max-w-xs">

@@ -33,6 +33,19 @@ public class EmailService {
                 + "Please confirm your Utkal Campus account by opening the link below:\r\n"
                 + confirmUrl + "\r\n\r\n"
                 + "This link expires in 24 hours and can only be used once.\r\n";
+        sendPlainText(toEmail, subject, body);
+    }
+
+    public void sendPasswordOtpEmail(String toEmail, String fullName, String otpCode) {
+        String subject = "Your Utkal Campus verification code";
+        String body = "Hi " + (fullName != null && !fullName.isBlank() ? fullName : "Student") + ",\r\n\r\n"
+                + "Use this one-time verification code to change or set your password:\r\n\r\n"
+                + otpCode + "\r\n\r\n"
+                + "This code expires in 10 minutes and can only be used once.\r\n";
+        sendPlainText(toEmail, subject, body);
+    }
+
+    private void sendPlainText(String toEmail, String subject, String body) {
 
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(smtpHost, smtpPort), 3000);
@@ -60,8 +73,8 @@ public class EmailService {
             sendCmd(writer, reader, "QUIT", "221");
             log.info("Sent confirmation email to {} via {}:{}", toEmail, smtpHost, smtpPort);
         } catch (Exception e) {
-            log.warn("SMTP delivery to {}:{} failed ({}); confirmation link for {}: {}",
-                    smtpHost, smtpPort, e.getMessage(), toEmail, confirmUrl);
+            log.warn("SMTP delivery to {}:{} failed ({}) for {} ({})",
+                    smtpHost, smtpPort, e.getMessage(), toEmail, subject);
         }
     }
 

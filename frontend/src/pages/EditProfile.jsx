@@ -14,7 +14,11 @@ const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 
 export default function EditProfile() {
     const navigate = useNavigate();
-    const goBack = useSmartBack('/profile');
+    const storedForBack = JSON.parse(localStorage.getItem('user') || '{}');
+    const ownProfilePath = storedForBack?.username
+        ? `/@${encodeURIComponent(storedForBack.username)}`
+        : '/profile';
+    const goBack = useSmartBack(ownProfilePath);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');

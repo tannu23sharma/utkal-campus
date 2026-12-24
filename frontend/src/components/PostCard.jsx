@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MenuDotsLinearIcon, ShareLinearIcon } from '@solar-icons/react';
 import ConfirmModal from './ConfirmModal';
+import UrlPreviewCard from './UrlPreviewCard';
 const BADGE_COLORS = {
     ANNOUNCEMENT: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
     QUESTION: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
@@ -364,6 +365,7 @@ export default function PostCard({
                             dangerouslySetInnerHTML={{ __html: sanitizePostHtml(post.content) }}
                             className="text-sm text-slate-800 dark:text-slate-200 break-words [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mb-1 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1"
                         />
+                        <UrlPreviewCard text={post.content} />
                         {post.imageUrl && (() => {
                             const mediaUrl = post.imageUrl.replace(/^https?:\/\/localhost:8080/, '');
                             const isPdfOrDoc = /\.(pdf|docx?|pptx?|txt)$/i.test(mediaUrl);

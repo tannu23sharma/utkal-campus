@@ -11,6 +11,7 @@ import PostDetail from './pages/PostDetail';
 import PostReply from './pages/PostReply';
 import AnnouncementDetail from './pages/AnnouncementDetail';
 import Settings from './pages/Settings';
+import ChangePassword from './pages/ChangePassword';
 import CreatePost from './pages/CreatePost';
 import CreateResource from './pages/CreateResource';
 import EditProfile from './pages/EditProfile';
@@ -199,22 +200,8 @@ export default function App() {
                         </ProtectedRoute>
                     }
                 />
-                <Route
-                    path="/settings"
-                    element={
-                        <ProtectedRoute>
-                            <Settings />
-                        </ProtectedRoute>
-                    }
-                />
-                <Route
-                    path="/settings/privacy"
-                    element={
-                        <ProtectedRoute>
-                            <Settings />
-                        </ProtectedRoute>
-                    }
-                />
+                <Route path="/settings" element={<Navigate to="/me/settings" replace />} />
+                <Route path="/settings/privacy" element={<Navigate to="/me/settings" replace />} />
                 <Route
                     path="/profile"
                     element={
@@ -242,6 +229,14 @@ export default function App() {
                     element={
                         <ProtectedRoute>
                             <Settings />
+                        </ProtectedRoute>
+                    }
+                />
+                <Route
+                    path="/account/security/change-password"
+                    element={
+                        <ProtectedRoute>
+                            <ChangePassword />
                         </ProtectedRoute>
                     }
                 />

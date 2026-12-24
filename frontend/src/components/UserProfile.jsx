@@ -14,7 +14,7 @@ export default function UserProfile() {
     const navigate = useNavigate();
     const { userId, username } = useParams();
     const cleanUsername = username ? (username.startsWith('@') ? username.slice(1) : username) : null;
-    const goBack = useSmartBack('/');
+    const goBack = useSmartBack('/#posts');
     const [myUserId, setMyUserId] = useState(() => {
         const stored = JSON.parse(localStorage.getItem('user') || '{}');
         return stored.id || null;
@@ -207,7 +207,7 @@ export default function UserProfile() {
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
-                            (userId || cleanUsername) ? goBack() : navigate('/', { replace: true });
+                            (userId || cleanUsername) ? goBack() : navigate('/#posts', { replace: true });
                         }}
                         aria-label="Back"
                         className="absolute top-3 left-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
@@ -219,9 +219,15 @@ export default function UserProfile() {
                             type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
-                                navigate('/me/settings');
+                                navigate('/me/settings', {
+                                    state: {
+                                        from: cleanUsername
+                                            ? `/@${encodeURIComponent(cleanUsername)}`
+                                            : '/profile',
+                                    },
+                                });
                             }}
-                            aria-label="Settings and privacy"
+                            aria-label="Account settings"
                             className="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
                         >
                             <SettingsIcon className="w-5 h-5" />
@@ -231,7 +237,7 @@ export default function UserProfile() {
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
-                            (userId || cleanUsername) ? goBack() : navigate('/', { replace: true });
+                            (userId || cleanUsername) ? goBack() : navigate('/#posts', { replace: true });
                         }}
                         aria-label="Back"
                         className="absolute top-3 left-3 p-2 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-sm transition"
