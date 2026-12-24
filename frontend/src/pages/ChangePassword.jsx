@@ -127,7 +127,7 @@ export default function ChangePassword() {
                 verificationToken: verifyData.verificationToken,
                 newPassword,
             });
-            navigate('/me/settings?passwordUpdated=1', { replace: true });
+            navigate('/account/settings?passwordUpdated=1', { replace: true });
         } catch (err) {
             setError(err.response?.data?.error || 'Invalid or expired verification code.');
             setSubmitting(false);
@@ -156,7 +156,7 @@ export default function ChangePassword() {
                         </button>
                     ) : (
                         <Link
-                            to="/me/settings"
+                            to="/account/settings"
                             replace
                             aria-label="Back to Account Settings"
                             className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition"

@@ -200,6 +200,7 @@ export default function PostCard({
                     <img
                         src={post.authorAvatarUrl}
                         alt={post.authorName || 'Student'}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                     />
                 ) : (

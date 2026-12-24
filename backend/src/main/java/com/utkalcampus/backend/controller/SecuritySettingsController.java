@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -26,7 +28,7 @@ public class SecuritySettingsController {
 
     public static final String LINK_USER_SESSION_KEY = "OAUTH_LINK_USER_ID";
     private static final Set<String> SUPPORTED_PROVIDERS = Set.of("google", "github", "microsoft");
-
+    private static final int MAX_OTP_ATTEMPTS = 5;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final UserRepository userRepository;
@@ -77,7 +79,7 @@ public class SecuritySettingsController {
             Authentication auth
     ) {
         User user = getCurrentUser(auth);
-        boolean hadPassword = user.getPassword() != null && !user.getPassword().isBlank();
+        boolean hadPassword = hasActivePassword(user);
         if (hadPassword && body != null && body.containsKey("currentPassword")) {
             String currentPassword = body.get("currentPassword");
             if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPassword())) {
@@ -89,7 +91,8 @@ public class SecuritySettingsController {
         String code = String.valueOf(100000 + SECURE_RANDOM.nextInt(900000));
         PasswordOtpToken otp = PasswordOtpToken.builder()
                 .user(user)
-                .code(code)
+                .codeHash(hashOtp(code))
+                .attempts(0)
                 .expiresAt(LocalDateTime.now().plusMinutes(10))
                 .verified(false)
                 .used(false)
@@ -122,9 +125,19 @@ public class SecuritySettingsController {
             return ResponseEntity.badRequest().body(Map.of("error", "No active verification code found. Please request a new one."));
         }
         if (otp.getExpiresAt().isBefore(LocalDateTime.now())) {
+            otp.setUsed(true);
+            otpRepository.save(otp);
             return ResponseEntity.badRequest().body(Map.of("error", "Verification code has expired. Please request a new one."));
         }
-        if (!otp.getCode().equals(code)) {
+        if (!otp.getCodeHash().equals(hashOtp(code))) {
+            int nextAttempts = otp.getAttempts() + 1;
+            otp.setAttempts(nextAttempts);
+            if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+                otp.setUsed(true);
+                otpRepository.save(otp);
+                return ResponseEntity.badRequest().body(Map.of("error", "Too many invalid attempts. Please request a new code."));
+            }
+            otpRepository.save(otp);
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid verification code."));
         }
 
@@ -174,11 +187,12 @@ public class SecuritySettingsController {
             ));
         }
 
-        boolean hadPassword = user.getPassword() != null && !user.getPassword().isBlank();
+        boolean hadPassword = hasActivePassword(user);
         otp.setUsed(true);
         otpRepository.save(otp);
 
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.setPasswordLoginEnabled(true);
         userRepository.save(user);
 
         Map<String, Object> res = new LinkedHashMap<>(buildSecurityPayload(user));
@@ -213,7 +227,7 @@ public class SecuritySettingsController {
         }
 
         User user = getCurrentUser(auth);
-        List<UserIdentity> identities = getEffectiveIdentities(user);
+        List<UserIdentity> identities = identityRepository.findByUserId(user.getId());
 
         boolean isConnected = identities.stream().anyMatch(i -> i.getProvider().equalsIgnoreCase(normalized));
         if (!isConnected) {
@@ -221,8 +235,7 @@ public class SecuritySettingsController {
                     .body(Map.of("error", "Provider is not connected."));
         }
 
-        boolean hasPassword = user.getPassword() != null && !user.getPassword().isBlank();
-        int activeMethods = (hasPassword ? 1 : 0) + identities.size();
+        int activeMethods = (hasActivePassword(user) ? 1 : 0) + identities.size();
         if (activeMethods <= 1) {
             return ResponseEntity.badRequest().body(Map.of(
                     "error",
@@ -233,12 +246,6 @@ public class SecuritySettingsController {
         identityRepository.findByUserIdAndProvider(user.getId(), normalized)
                 .ifPresent(identityRepository::delete);
 
-        if (normalized.equalsIgnoreCase(user.getOauthProvider())) {
-            user.setOauthProvider(null);
-            user.setOauthSubject(null);
-            userRepository.save(user);
-        }
-
         Map<String, Object> res = new LinkedHashMap<>(buildSecurityPayload(user));
         res.put("message", "Disconnected " + normalized + ".");
         return ResponseEntity.ok(res);
@@ -248,46 +255,46 @@ public class SecuritySettingsController {
     @Transactional
     public ResponseEntity<?> unlinkPassword(Authentication auth) {
         User user = getCurrentUser(auth);
-        boolean hasPassword = user.getPassword() != null && !user.getPassword().isBlank();
-        if (!hasPassword) {
+        if (!hasActivePassword(user)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "Password is not set."));
         }
-        List<UserIdentity> identities = getEffectiveIdentities(user);
+        List<UserIdentity> identities = identityRepository.findByUserId(user.getId());
         if (identities.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of(
                     "error", "At least one sign-in method required"
             ));
         }
         user.setPassword(null);
+        user.setPasswordLoginEnabled(false);
         userRepository.save(user);
 
         Map<String, Object> res = new LinkedHashMap<>(buildSecurityPayload(user));
-        res.put("message", "Removed Email & Password sign-in.");
+        res.put("message", "Password sign-in disabled.");
         return ResponseEntity.ok(res);
     }
 
-    private List<UserIdentity> getEffectiveIdentities(User user) {
-        List<UserIdentity> list = new ArrayList<>(identityRepository.findByUserId(user.getId()));
-        if (user.getOauthProvider() != null && !user.getOauthProvider().isBlank()) {
-            String legacyProvider = user.getOauthProvider().toLowerCase();
-            boolean alreadyPresent = list.stream().anyMatch(i -> i.getProvider().equalsIgnoreCase(legacyProvider));
-            if (!alreadyPresent) {
-                list.add(UserIdentity.builder()
-                        .user(user)
-                        .provider(legacyProvider)
-                        .providerSubject(user.getOauthSubject() != null ? user.getOauthSubject() : user.getEmail())
-                        .email(user.getEmail())
-                        .createdAt(user.getCreatedAt())
-                        .build());
+    private boolean hasActivePassword(User user) {
+        return user.isPasswordLoginEnabled() && user.getPassword() != null && !user.getPassword().isBlank();
+    }
+
+    private String hashOtp(String code) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(code.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
             }
+            return hex.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
-        return list;
     }
 
     private Map<String, Object> buildSecurityPayload(User user) {
-        boolean hasPassword = user.getPassword() != null && !user.getPassword().isBlank();
-        List<Map<String, Object>> identityDtos = getEffectiveIdentities(user).stream()
+        boolean hasPassword = hasActivePassword(user);
+        List<Map<String, Object>> identityDtos = identityRepository.findByUserId(user.getId()).stream()
                 .map(i -> {
                     Map<String, Object> dto = new LinkedHashMap<>();
                     dto.put("provider", i.getProvider());

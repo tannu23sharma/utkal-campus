@@ -22,11 +22,15 @@ public class PasswordOtpToken {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(nullable = false, length = 12)
-    private String code;
+    @Column(nullable = false, length = 64)
+    private String codeHash;
 
     @Column(unique = true, length = 128)
     private String verificationToken;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private int attempts = 0;
 
     @Column(nullable = false)
     private LocalDateTime expiresAt;

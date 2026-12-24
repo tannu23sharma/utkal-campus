@@ -33,6 +33,7 @@ export default function UserProfile() {
         const stored = JSON.parse(localStorage.getItem('user') || '{}');
         return stored.bannerImageUrl || '';
     });
+    const [avatarFailed, setAvatarFailed] = useState(false);
     const [galleryModal, setGalleryModal] = useState(null); // null | 'avatar' | 'banner'
     const [error, setError] = useState(null);
 
@@ -47,23 +48,56 @@ export default function UserProfile() {
                   : '/profile';
             const { data } = await api.get(endpoint);
             setProfile(data);
-            if (!userId && !cleanUsername && data?.id) {
+            const stored = JSON.parse(localStorage.getItem('user') || '{}');
+            const isSelfResponse =
+                (!userId && !cleanUsername) ||
+                (stored.id && data?.id && String(stored.id) === String(data.id)) ||
+                (cleanUsername && stored.username && cleanUsername.toLowerCase() === stored.username.toLowerCase());
+
+            if (isSelfResponse && data?.id) {
                 setMyUserId(data.id);
-                const stored = JSON.parse(localStorage.getItem('user') || '{}');
-                localStorage.setItem('user', JSON.stringify({ ...stored, id: data.id, username: data.username || stored.username }));
+                const nextAvatar = data.profilePictureUrl || stored.profilePictureUrl || '';
+                const nextBanner = data.bannerImageUrl || stored.bannerImageUrl || '';
+                if (nextAvatar) setAvatarPreview(nextAvatar);
+                if (nextBanner) setBannerPreview(nextBanner);
+                localStorage.setItem(
+                    'user',
+                    JSON.stringify({
+                        ...stored,
+                        id: data.id,
+                        username: data.username || stored.username,
+                        ...(nextAvatar ? { profilePictureUrl: nextAvatar } : {}),
+                        ...(nextBanner ? { bannerImageUrl: nextBanner } : {}),
+                    })
+                );
             } else if ((userId || cleanUsername) && !myUserId) {
                 api.get('/profile').then(({ data: me }) => {
                     if (me?.id) {
                         setMyUserId(me.id);
-                        const stored = JSON.parse(localStorage.getItem('user') || '{}');
-                        localStorage.setItem('user', JSON.stringify({ ...stored, id: me.id, username: me.username || stored.username }));
+                        const s = JSON.parse(localStorage.getItem('user') || '{}');
+                        const nextAvatar = me.profilePictureUrl || s.profilePictureUrl || '';
+                        const nextBanner = me.bannerImageUrl || s.bannerImageUrl || '';
+                        if (String(me.id) === String(data?.id)) {
+                            if (nextAvatar) setAvatarPreview(nextAvatar);
+                            if (nextBanner) setBannerPreview(nextBanner);
+                        }
+                        localStorage.setItem(
+                            'user',
+                            JSON.stringify({
+                                ...s,
+                                id: me.id,
+                                username: me.username || s.username,
+                                ...(nextAvatar ? { profilePictureUrl: nextAvatar } : {}),
+                                ...(nextBanner ? { bannerImageUrl: nextBanner } : {}),
+                            })
+                        );
                     }
                 }).catch(() => {});
             }
-            if (!userId && avatarPreview && !data.profilePictureUrl) {
+            if (isSelfResponse && avatarPreview && !data.profilePictureUrl) {
                 api.put('/profile/media', { profilePictureUrl: avatarPreview }).catch(() => {});
             }
-            if (!userId && bannerPreview && !data.bannerImageUrl) {
+            if (isSelfResponse && bannerPreview && !data.bannerImageUrl) {
                 api.put('/profile/media', { bannerImageUrl: bannerPreview }).catch(() => {});
             }
 
@@ -159,10 +193,9 @@ export default function UserProfile() {
         );
     }
 
-    const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
     const isOwnProfile = (!userId && !cleanUsername) || (Boolean(myUserId) && Boolean(profile?.id) && String(myUserId) === String(profile.id));
-    const displayedAvatar = isOwnProfile ? avatarPreview : (profile?.profilePictureUrl || '');
-    const displayedBanner = isOwnProfile ? bannerPreview : (profile?.bannerImageUrl || '');
+    const displayedAvatar = (isOwnProfile ? (avatarPreview || profile?.profilePictureUrl) : profile?.profilePictureUrl) || '';
+    const displayedBanner = (isOwnProfile ? (bannerPreview || profile?.bannerImageUrl) : profile?.bannerImageUrl) || '';
 
     const persistUserImage = async (field, value) => {
         const stored = JSON.parse(localStorage.getItem('user') || '{}');
@@ -219,7 +252,7 @@ export default function UserProfile() {
                             type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
-                                navigate('/me/settings', {
+                                navigate('/account/settings', {
                                     state: {
                                         from: cleanUsername
                                             ? `/@${encodeURIComponent(cleanUsername)}`
@@ -246,7 +279,7 @@ export default function UserProfile() {
                     </button>
                 </div>
 
-                <div className="px-3 -mt-10 flex items-end justify-between gap-3">
+                <div className="px-3 -mt-10 relative z-10 flex items-end justify-between gap-3">
                     <div className="flex items-end gap-3 min-w-0">
                         <div
                             role={isOwnProfile ? 'button' : undefined}
@@ -264,10 +297,15 @@ export default function UserProfile() {
                                 isOwnProfile ? 'focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer' : ''
                             }`}
                         >
-                            {displayedAvatar && (!isOwnProfile || JSON.parse(localStorage.getItem('userPrivacy') || '{"showPhoto":true}').showPhoto) ? (
+                            {displayedAvatar &&
+                            !avatarFailed &&
+                            (!isOwnProfile ||
+                                JSON.parse(localStorage.getItem('userPrivacy') || '{}').showPhoto !== false) ? (
                                 <img
                                     src={displayedAvatar}
                                     alt={profile.fullName}
+                                    referrerPolicy="no-referrer"
+                                    onError={() => setAvatarFailed(true)}
                                     className="w-20 h-20 rounded-full object-cover border-4 border-slate-50 dark:border-slate-950"
                                 />
                             ) : (
@@ -541,6 +579,7 @@ export default function UserProfile() {
                             setBannerPreview(newUrl);
                             persistUserImage('bannerImageUrl', newUrl);
                         } else {
+                            setAvatarFailed(false);
                             setAvatarPreview(newUrl);
                             persistUserImage('profilePictureUrl', newUrl);
                         }

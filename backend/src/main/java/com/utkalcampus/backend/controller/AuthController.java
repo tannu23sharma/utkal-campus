@@ -127,6 +127,7 @@ public class AuthController {
                 .username(generateUniqueUsername(req.fullName()))
                 .email(normalizedEmail)
                 .password(passwordEncoder.encode(req.password()))
+                .passwordLoginEnabled(true)
                 .department(null)
                 .role(Role.STUDENT)
                 .profileCompleted(false)
@@ -239,7 +240,9 @@ public class AuthController {
         String normalizedEmail = req.email().trim().toLowerCase();
 
         var userOpt = userRepository.findByEmail(normalizedEmail)
-                .filter(user -> user.getPassword() != null && passwordEncoder.matches(req.password(), user.getPassword()));
+                .filter(user -> user.isPasswordLoginEnabled()
+                        && user.getPassword() != null
+                        && passwordEncoder.matches(req.password(), user.getPassword()));
 
         if (userOpt.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

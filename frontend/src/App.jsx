@@ -200,8 +200,8 @@ export default function App() {
                         </ProtectedRoute>
                     }
                 />
-                <Route path="/settings" element={<Navigate to="/me/settings" replace />} />
-                <Route path="/settings/privacy" element={<Navigate to="/me/settings" replace />} />
+                <Route path="/settings" element={<Navigate to="/account/settings" replace />} />
+                <Route path="/settings/privacy" element={<Navigate to="/account/settings" replace />} />
                 <Route
                     path="/profile"
                     element={
@@ -224,8 +224,9 @@ export default function App() {
                         </ProtectedRoute>
                     }
                 />
+                <Route path="/me/settings" element={<Navigate to="/account/settings" replace />} />
                 <Route
-                    path="/me/settings"
+                    path="/account/settings"
                     element={
                         <ProtectedRoute>
                             <Settings />

@@ -87,16 +87,16 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
             session.removeAttribute(SecuritySettingsController.LINK_USER_SESSION_KEY);
             User targetUser = userRepository.findById(linkUserId).orElse(null);
             if (targetUser == null) {
-                response.sendRedirect(base + "/me/settings?linkError=user_not_found");
+                response.sendRedirect(base + "/account/settings?linkError=user_not_found");
                 return;
             }
             var existingIdentity = identityRepository.findByProviderAndProviderSubject(provider, subject);
             if (existingIdentity.isPresent() && !existingIdentity.get().getUser().getId().equals(targetUser.getId())) {
-                response.sendRedirect(base + "/me/settings?linkError=identity_already_linked");
+                response.sendRedirect(base + "/account/settings?linkError=identity_already_linked");
                 return;
             }
             upsertIdentity(targetUser, provider, subject, normalizedEmail);
-            response.sendRedirect(base + "/me/settings?linked=" + urlEncode(provider));
+            response.sendRedirect(base + "/account/settings?linked=" + urlEncode(provider));
             return;
         }
 
@@ -112,11 +112,6 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
                     redirectWithError(response, "unverified_local_account&email=" + urlEncode(normalizedEmail));
                     return;
                 }
-                if (user.getOauthProvider() == null) {
-                    user.setOauthProvider(provider);
-                    user.setOauthSubject(subject);
-                    userRepository.save(user);
-                }
                 upsertIdentity(user, provider, subject, normalizedEmail);
             } else {
                 user = User.builder()
@@ -127,8 +122,7 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
                         .role(Role.STUDENT)
                         .profileCompleted(false)
                         .emailVerified(true)
-                        .oauthProvider(provider)
-                        .oauthSubject(subject)
+                        .passwordLoginEnabled(false)
                         .build();
                 userRepository.save(user);
                 upsertIdentity(user, provider, subject, normalizedEmail);

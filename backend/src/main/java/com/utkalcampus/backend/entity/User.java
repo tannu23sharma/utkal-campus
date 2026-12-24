@@ -62,8 +62,9 @@ public class User {
     @Column(nullable = false, columnDefinition = "boolean default true")
     private boolean emailVerified = true;
 
-    private String oauthProvider;
-    private String oauthSubject;
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean passwordLoginEnabled = true;
 
     @Column(unique = true)
     private String campusId;
