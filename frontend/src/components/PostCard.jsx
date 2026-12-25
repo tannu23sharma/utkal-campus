@@ -6,6 +6,9 @@ import { useNavigate } from 'react-router-dom';
 import { BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MenuDotsLinearIcon, ShareLinearIcon } from '@solar-icons/react';
 import ConfirmModal from './ConfirmModal';
 import UrlPreviewCard from './UrlPreviewCard';
+import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
+import PostEditor from './PostEditor';
+
 const BADGE_COLORS = {
     ANNOUNCEMENT: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
     QUESTION: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
@@ -123,16 +126,14 @@ export default function PostCard({
 
     const handleSaveEdit = async (e) => {
         e.preventDefault();
-        const rawHtml = editEditorRef.current?.innerHTML || editContent;
-        const plainText = (editEditorRef.current?.innerText || '').trim();
-        if (!plainText) return;
-
-        const updatedTitle = plainText.split('\n')[0].slice(0, 120) || post.title;
+        const text = editContent.trim();
+        if (!text) return;
+        const updatedTitle = text.split('\n')[0].replace(/[*_~`#]/g, '').slice(0, 120) || post.title;
         setSavingEdit(true);
         try {
             const { data } = await api.put(`/posts/${post.id}`, {
                 title: updatedTitle,
-                content: rawHtml,
+                content: text,
                 removeAttachment,
             });
             if (onPostUpdated) onPostUpdated(data);
@@ -305,25 +306,9 @@ export default function PostCard({
                 </div>
 
                 {editing ? (
-                    <form onSubmit={handleSaveEdit} className="space-y-2.5">
+                    <form onSubmit={handleSaveEdit} onClick={(e) => e.stopPropagation()} className="space-y-2.5">
                         {/* Rich Text Toolbar */}
-                        <div className="flex flex-wrap items-center gap-1 pb-1.5 border-b border-slate-200 dark:border-slate-800">
-                            <button type="button" onClick={() => applyEditFormat('formatBlock', 'H2')} className={`${fmtBtnClass(activeFormats.h1)} font-bold`}>H1</button>
-                            <button type="button" onClick={() => applyEditFormat('formatBlock', 'H3')} className={`${fmtBtnClass(activeFormats.h2)} font-semibold`}>H2</button>
-                            <button type="button" onClick={() => applyEditFormat('bold')} className={`${fmtBtnClass(activeFormats.bold)} font-bold`}>B</button>
-                            <button type="button" onClick={() => applyEditFormat('italic')} className={`${fmtBtnClass(activeFormats.italic)} italic`}>I</button>
-                            <button type="button" onClick={() => applyEditFormat('insertUnorderedList')} className={fmtBtnClass(activeFormats.list)}>• List</button>
-                        </div>
-
-                        <div
-                            ref={editEditorRef}
-                            contentEditable
-                            suppressContentEditableWarning
-                            onKeyUp={updateActiveFormats}
-                            onMouseUp={updateActiveFormats}
-                            dangerouslySetInnerHTML={{ __html: sanitizePostHtml(post.content) }}
-                            className="min-h-[110px] w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm focus:outline-none [&_h2]:text-lg [&_h2]:font-bold [&_h3]:text-base [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5"
-                        />
+                        <PostEditor value={editContent} onChange={setEditContent} />
                         {/* Existing Attachment Removal Option */}
                         {post.imageUrl && (
                             <div className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs">
@@ -362,10 +347,9 @@ export default function PostCard({
                     </form>
                 ) : (
                     <div>
-                        <div
-                            dangerouslySetInnerHTML={{ __html: sanitizePostHtml(post.content) }}
-                            className="text-sm text-slate-800 dark:text-slate-200 break-words [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mb-1 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1"
-                        />
+                        <div className="text-sm text-slate-800 dark:text-slate-200 break-words">
+                            {renderSafeMarkdown(post.content)}
+                        </div>
                         <UrlPreviewCard text={post.content} />
                         {post.imageUrl && (() => {
                             const mediaUrl = post.imageUrl.replace(/^https?:\/\/localhost:8080/, '');

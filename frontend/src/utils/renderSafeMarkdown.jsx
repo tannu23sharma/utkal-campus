@@ -22,11 +22,11 @@ function renderInline(text) {
                 </code>
             );
         } else if (token.startsWith('**') && token.endsWith('**')) {
-            tokens.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
+            tokens.push(<strong key={key++}>{renderInline(token.slice(2, -2))}</strong>);
         } else if (token.startsWith('~~') && token.endsWith('~~')) {
-            tokens.push(<del key={key++}>{token.slice(2, -2)}</del>);
+            tokens.push(<del key={key++}>{renderInline(token.slice(2, -2))}</del>);
         } else if (token.startsWith('*') && token.endsWith('*')) {
-            tokens.push(<em key={key++}>{token.slice(1, -1)}</em>);
+            tokens.push(<em key={key++}>{renderInline(token.slice(1, -1))}</em>);
         }
         lastIndex = regex.lastIndex;
     }
@@ -65,7 +65,11 @@ export function renderSafeMarkdown(markdown) {
             );
             continue;
         }
-
+        if (line.startsWith('## ')) {
+            elements.push(<h2 key={key++} className="text-sm font-bold mt-1">{renderInline(line.slice(3))}</h2>);
+            i++;
+            continue;
+        }
         if (line.startsWith('# ')) {
             elements.push(
                 <h1 key={key++} className="text-base font-bold mt-1 mb-0.5">

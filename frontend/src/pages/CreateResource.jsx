@@ -48,7 +48,7 @@ export default function CreateResource() {
             formData.append('title', title.trim());
             formData.append('department', department);
             formData.append('subjectName', subjectName.trim());
-            formData.append('resourceType', resourceType);
+            formData.append('type', resourceType);
             formData.append('semester', semester);
             formData.append('academicYear', academicYear.trim() || String(new Date().getFullYear()));
 
@@ -132,11 +132,11 @@ export default function CreateResource() {
                             <label className="flex flex-col items-center justify-center gap-2 py-8 px-4 rounded-2xl bg-slate-100/80 dark:bg-slate-900/80 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 cursor-pointer transition">
                                 <UploadLinearIcon className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
                                 <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                                    Tap to choose a PDF, document, or image
+                                    {resourceType === 'SLIDES' ? 'Tap to choose a PPT or PPTX' : 'Tap to choose a PDF'}
                                 </span>
                                 <input
                                     type="file"
-                                    accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp"
+                                    accept={resourceType === 'SLIDES' ? '.ppt,.pptx' : '.pdf'}
                                     onChange={(e) => setFile(e.target.files?.[0] || null)}
                                     className="hidden"
                                 />
@@ -193,7 +193,7 @@ export default function CreateResource() {
                                 id="res-type"
                                 label="Type"
                                 value={resourceType}
-                                onChange={(e) => setResourceType(e.target.value)}
+                                onChange={(e) =>{ setResourceType(e.target.value); setFile(null); }}
                             >
                                 {RESOURCE_TYPES.map((t) => (
                                     <option key={t.value} value={t.value}>

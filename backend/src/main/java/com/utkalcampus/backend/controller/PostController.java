@@ -88,6 +88,9 @@ public class PostController {
             if (originalName != null && originalName.contains(".")) {
                 ext = originalName.substring(originalName.lastIndexOf("."));
             }
+            if (!Set.of(".jpg", ".jpeg", ".png", ".webp", ".gif").contains(ext.toLowerCase())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only images are allowed");
+            }
             String fileName = UUID.randomUUID() + ext;
             Files.copy(image.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
             savedImageUrl = "http://localhost:8080/uploads/" + fileName;
@@ -246,6 +249,9 @@ public class PostController {
             String originalName = file.getOriginalFilename();
             if (originalName != null && originalName.contains(".")) {
                 ext = originalName.substring(originalName.lastIndexOf("."));
+            }
+            if (!Set.of(".jpg", ".jpeg", ".png", ".webp", ".mp4", ".webm").contains(ext.toLowerCase())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported file type");
             }
             String fileName = UUID.randomUUID() + ext;
             Files.copy(file.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);

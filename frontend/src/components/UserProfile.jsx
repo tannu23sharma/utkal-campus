@@ -98,9 +98,12 @@ export default function UserProfile() {
             }
 
             const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
-            if (!userId && !cleanUsername && savedIds.length > 0) {
-                const { data: allPosts } = await api.get('/posts', { params: { visibility: 'GLOBAL' } });
-                setBookmarkedPosts(allPosts.filter((p) => savedIds.includes(p.id)));
+            if (isSelfResponse && savedIds.length > 0) {
+                const [global, dept] = await Promise.all(
+                    ['GLOBAL', 'DEPARTMENT'].map((visibility) => api.get('/posts', { params: { visibility } }))
+                );
+                const all = new Map([...global.data, ...dept.data].map((p) => [p.id, p]));
+                setBookmarkedPosts(savedIds.map((id) => all.get(id)).filter(Boolean).reverse());
             } else {
                 setBookmarkedPosts([]);
             }
@@ -428,7 +431,7 @@ export default function UserProfile() {
                                                 type="button"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if (act.post.authorId) navigate(`/profile/${act.post.authorId}`);
+                                                    if (act.post.authorUsername) navigate(`/@${encodeURIComponent(act.post.authorUsername)}`);
                                                 }}
                                                 className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center"
                                             >
@@ -441,7 +444,7 @@ export default function UserProfile() {
                                                 type="button"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if (act.post.authorId) navigate(`/profile/${act.post.authorId}`);
+                                                    if (act.post.authorUsername) navigate(`/@${encodeURIComponent(act.post.authorUsername)}`);
                                                 }}
                                                 className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:underline"
                                             >
@@ -467,7 +470,7 @@ export default function UserProfile() {
                                                 type="button"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if (act.parentComment.authorId) navigate(`/profile/${act.parentComment.authorId}`);
+                                                    if (act.parentComment.authorUsername) navigate(`/@${encodeURIComponent(act.parentComment.authorUsername)}`);
                                                 }}
                                                 className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center"
                                             >
@@ -480,7 +483,7 @@ export default function UserProfile() {
                                                 type="button"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if (act.parentComment.authorId) navigate(`/profile/${act.parentComment.authorId}`);
+                                                    if (act.post.authorUsername) navigate(`/@${encodeURIComponent(act.post.authorUsername)}`);
                                                 }}
                                                 className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:underline"
                                             >
@@ -502,7 +505,7 @@ export default function UserProfile() {
                                         type="button"
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            if (act.authorId) navigate(`/profile/${act.authorId}`);
+                                            if (act.authorUsername) navigate(`/@${encodeURIComponent(act.authorUsername)}`);
                                         }}
                                         className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0"
                                     >

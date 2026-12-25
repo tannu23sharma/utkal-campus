@@ -26,9 +26,20 @@ export default function PostDetail() {
     const [comments, setComments] = useState([]);
     const [loadingComments, setLoadingComments] = useState(true);
     const [error, setError] = useState('');
-    const [liked, setLiked] = useState(Boolean(location.state?.post?.likedByMe));
+    const [liked, setLiked] = useState(Boolean(location.state?.post?.likedByCurrentUser));
     const [likeCount, setLikeCount] = useState(location.state?.post?.likeCount ?? 0);
-    const [bookmarked, setBookmarked] = useState(false);
+    const [bookmarked, setBookmarked] = useState(() =>
+        JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]').includes(Number(postId))
+    );
+
+    const toggleBookmark = () => {
+        const id = Number(postId);
+        const saved = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
+        const next = bookmarked ? saved.filter((x) => x !== id) : [...saved, id];
+        localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
+        if (!bookmarked) api.post(`/posts/${id}/bookmark`).catch(() => {});
+        setBookmarked(!bookmarked);
+    };
     const [menuOpen, setMenuOpen] = useState(false);
     const [openCommentMenuId, setOpenCommentMenuId] = useState(null);
     const [pendingDeleteCommentId, setPendingDeleteCommentId] = useState(null);
@@ -130,7 +141,7 @@ export default function PostDetail() {
             const found = list.find((p) => String(p.id) === String(postId));
             if (found) {
                 setPost(found);
-                setLiked(Boolean(found.likedByMe));
+                setLiked(Boolean(found.likedByCurrentUser));
                 setLikeCount(found.likeCount ?? 0);
             }
         } catch {
@@ -410,7 +421,7 @@ export default function PostDetail() {
                                 </button>
                                 {menuOpen && (
                                     <div className="absolute right-0 mt-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                                        {post.author ? (
+                                        {post.isAuthor ? (
                                             <button
                                                 type="button"
                                                 onClick={async () => {
@@ -458,7 +469,7 @@ export default function PostDetail() {
                         </div>
                         {post.title && <h2 className="text-base font-semibold">{post.title}</h2>}
                         <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-                            {post.content}
+                            {renderSafeMarkdown(post.content)}
                         </p>
                         <UrlPreviewCard text={post.content} />
                         <div className="pt-2 flex items-center justify-between text-xs">
@@ -490,7 +501,7 @@ export default function PostDetail() {
 
                             <button
                                 type="button"
-                                onClick={() => setBookmarked((b) => !b)}
+                                onClick={toggleBookmark}
                                 aria-label="Bookmark"
                                 className={`font-medium flex items-center gap-1.5 transition ${
                                     bookmarked

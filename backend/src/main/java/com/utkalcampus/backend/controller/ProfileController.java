@@ -87,6 +87,7 @@ public class ProfileController {
                     item.put("createdAt", c.getCreatedAt());
                     item.put("authorId", c.getAuthor().getId());
                     item.put("authorName", c.getAuthor().getFullName());
+                    item.put("authorUsername", c.getAuthor().getUsername());
 
                     Post p = c.getPost();
                     if (p != null) {
@@ -97,6 +98,7 @@ public class ProfileController {
                         postMap.put("createdAt", p.getCreatedAt());
                         postMap.put("authorId", p.getAuthor().getId());
                         postMap.put("authorName", p.getAuthor().getFullName());
+                        postMap.put("authorUsername", p.getAuthor().getUsername());
                         item.put("post", postMap);
                     }
 
@@ -108,6 +110,7 @@ public class ProfileController {
                         parentMap.put("createdAt", parent.getCreatedAt());
                         parentMap.put("authorId", parent.getAuthor().getId());
                         parentMap.put("authorName", parent.getAuthor().getFullName());
+                        parentMap.put("authorUsername", parent.getAuthor().getUsername());
                         item.put("parentComment", parentMap);
                     }
                     return item;

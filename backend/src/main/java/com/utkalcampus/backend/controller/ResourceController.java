@@ -59,6 +59,13 @@ public class ResourceController {
         Files.createDirectories(Paths.get("uploads"));
         String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
         String ext = originalName.contains(".") ? originalName.substring(originalName.lastIndexOf(".")): "";
+        java.util.Set<String> allowed = type == ResourceType.SLIDES
+                ? java.util.Set.of(".ppt", ".pptx")
+                : java.util.Set.of(".pdf");
+        if (!allowed.contains(ext.toLowerCase())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    type == ResourceType.SLIDES ? "Slides must be PPT or PPTX" : "Only PDF files are allowed");
+        }
         String storedFileName = UUID.randomUUID() + ext;
 
         Files.copy(file.getInputStream(), Paths.get("uploads").resolve(storedFileName), StandardCopyOption.REPLACE_EXISTING);

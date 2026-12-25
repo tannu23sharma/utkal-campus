@@ -7,6 +7,7 @@ import { formatRelativeTime } from '../utils/formatTime';
 import { FloatingInput } from '../components/FloatingField';
 import ConfirmModal from '../components/ConfirmModal';
 import UrlPreviewCard from '../components/UrlPreviewCard';
+import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
 
 export default function AnnouncementDetail() {
     const { id } = useParams();
@@ -160,9 +161,8 @@ export default function AnnouncementDetail() {
                         <h2 className="text-xl font-bold leading-snug text-slate-900 dark:text-slate-100">
                             {notice.title}
                         </h2>
-
-                        <div className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-                            {notice.content}
+                        <div className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                            {renderSafeMarkdown(notice.content)}
                         </div>
                         <UrlPreviewCard text={notice.content} />
 
