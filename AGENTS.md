@@ -6,29 +6,29 @@ This file is the single source of truth for AI agents and developers working on 
 
 ## 1. Branch Management & Git Workflow
 
-### Production Branch & Release Policy
+### Main (Production) Branch & Release Policy
 
-- **`production` is the deployment branch.**
-- AI agents must never check out, commit to, rebase onto, merge into, or push directly to `production` during daily feature development.
-- **Production Releases via PR**: Only when the repository owner gives **explicit instruction** to release to production, the agent will verify that all local CI and production-grade build checks pass (see Section 6), open a PR from `develop` targeting `production`, and execute the squash merge (e.g., using `gh pr create` and `gh pr merge --squash`). If any check fails, stop and inform the owner.
+- **`main` is the production deployment branch.**
+- AI agents must never check out, commit to, rebase onto, merge into, or push directly to `main` during daily feature development.
+- **Production Releases via PR**: Only when the repository owner gives **explicit instruction** to release to production, the agent will verify that all local CI and production-grade build checks pass (see Section 6), open a PR from `develop` targeting `main`, and execute the squash merge (e.g., using `gh pr create` and `gh pr merge --squash`). If any check fails, stop and inform the owner.
 
-### Post-Production Merge & Develop Recreation Workflow
+### Post-Release Merge & Develop Recreation Workflow
 
-- After a successful PR and squash merge into `production`, GitHub PR pruning deletes the remote `develop` head.
+- After a successful PR and squash merge into `main`, GitHub PR pruning deletes the remote `develop` head.
 - The agent must immediately perform the following sequence:
-  1. Switch to `production`:
+  1. Switch to `main`:
      ```bash
-     git checkout production
+     git checkout main
      ```
-  2. Pull to update the local `production` branch:
+  2. Pull to update the local `main` branch:
      ```bash
-     git pull origin production
+     git pull origin main
      ```
   3. Delete the old local `develop` branch:
      ```bash
      git branch -D develop
      ```
-  4. Create and checkout a fresh `develop` branch from the updated `production`:
+  4. Create and checkout a fresh `develop` branch from the updated `main`:
      ```bash
      git checkout -b develop
      ```
@@ -36,7 +36,7 @@ This file is the single source of truth for AI agents and developers working on 
      ```bash
      git push -u origin develop
      ```
-  - This guarantees that after every production release, `develop` is re-created cleanly, starting 1:1 in sync with `production`.
+  - This guarantees that after every production release, `develop` is re-created cleanly, starting 1:1 in sync with `main`.
 
 ### Develop Branch Policy
 
@@ -49,7 +49,7 @@ This file is the single source of truth for AI agents and developers working on 
 - **Rule of One:** At any point in time, there must **never be more than 1 active branch off `develop`**.
 - Before beginning any task:
   1. Check the existing branch list (`git branch`).
-  2. If an active feature/working branch already exists (other than `develop`, `main`, and `production`), **switch to and continue working on that branch**.
+  2. If an active feature/working branch already exists (other than `develop` and `main`), **switch to and continue working on that branch**.
   3. If no working branch exists, create a new branch from `develop`:
      ```bash
      git checkout develop
@@ -62,10 +62,10 @@ This file is the single source of truth for AI agents and developers working on 
 - Keep working on the active feature branch.
 - **Do NOT commit or push changes unless explicitly instructed by the repository owner.**
 - **Do NOT merge into `develop` until explicitly instructed by the repository owner.**
-- **Mandatory Pre-Flight CI Gate**: Before pushing any code, merging into `develop` or `production`, or opening a PR, always execute the full local CI & production-grade build check (Section 6). If any check fails, stop immediately, do not push/merge/open PR, inform the user with actionable leads, and await guidance.
+- **Mandatory Pre-Flight CI Gate**: Before pushing any code, merging into `develop` or `main`, or opening a PR, always execute the full local CI & production-grade build check (Section 6). If any check fails, stop immediately, do not push/merge/open PR, inform the user with actionable leads, and await guidance.
 - When and only when the repository owner gives explicit instruction to merge (e.g., via PR or squash merge) and all local CI checks pass:
   1. Squash merge the active branch into `develop`.
-  2. Immediately prune (delete) the feature branch locally (and remotely if tracking) so that only `develop` (with new changes) and `production` (untouched) remain.
+  2. Immediately prune (delete) the feature branch locally (and remotely if tracking) so that only `develop` (with new changes) and `main` (untouched) remain.
   3. Verify that the repository is clean and ready for the next task.
 
 ---
