@@ -3,7 +3,7 @@
 ## 1. Unboxed Editorial Layout
 - **No decorative card boxes:** Content flows in a single column separated by `1px` straight hairline dividers (`border-hairline`).
 - **Borderless navbar & inputs:** All `<input>`, `<textarea>`, `<select>`, and top `<header>` elements have zero borders, outlines, or box-shadows.
-- **Announcements:** Use the exact same straight hairline dividers as Posts—no curved dividers.
+- **Announcements:** Use the exact same straight hairline dividers as Posts, with no curved dividers.
 
 ## 2. Typography & Hierarchy
 - **Mobile-first (`360–412px`):** Zero horizontal overflow (`overflow-x-hidden`, `min-w-0`, `truncate`).

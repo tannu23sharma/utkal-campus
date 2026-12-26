@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { AltArrowLeftLinearIcon, CropLinearIcon, TrashBinTrashLinearIcon } from '@solar-icons/react';
 import ConfirmModal from './ConfirmModal';
+import { compressForUpload } from '../utils/compressUpload';
 
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-/**
- * Fullscreen gallery-style image viewer with optional Crop, Upload, and Remove controls.
- * Supports 1:1 circular guide (type="avatar") and 3:1 banner guide (type="banner").
- */
 export default function ImageGalleryModal({
     isOpen,
     onClose,
@@ -56,7 +53,7 @@ export default function ImageGalleryModal({
 
     if (!isOpen) return null;
 
-    const handleFileChange = (e) => {
+    const handleFileChange = async (e) => {
         const file = e.target.files?.[0];
         e.target.value = '';
         if (!file) return;
@@ -71,6 +68,7 @@ export default function ImageGalleryModal({
             return;
         }
 
+        const prepared = await compressForUpload(file);
         const reader = new FileReader();
         reader.onload = () => {
             setDraftUrl(reader.result);
@@ -79,7 +77,7 @@ export default function ImageGalleryModal({
             setOffset({ x: 0, y: 0 });
             setMode('crop');
         };
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(prepared);
     };
 
     const handleStartCropExisting = () => {
@@ -292,14 +290,12 @@ export default function ImageGalleryModal({
                 )}
             </div>
 
-            {/* Inline Error */}
             {error && (
-                <div className="mx-auto mt-3 px-4 py-2 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs">
+                <div className="mx-auto mt-3 px-4 py-2 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs">
                     {error}
                 </div>
             )}
 
-            {/* Center Stage */}
             <div className="flex-1 flex items-center justify-center py-4 overflow-hidden">
                 {mode === 'crop' && activeSrc ? (
                     <div

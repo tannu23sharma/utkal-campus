@@ -4,6 +4,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.utkalcampus.backend.dto.*;
 import com.utkalcampus.backend.entity.*;
 import com.utkalcampus.backend.repository.*;
+import com.utkalcampus.backend.service.PostMapperService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,8 +27,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/posts")
 public class PostController {
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.utkalcampus.backend.service.B2Storage b2;
+
     private final NotificationRepository notificationRepository;
     private final PostRepository postRepository;
     private final PostLikeRepository postLikeRepository;
@@ -35,6 +35,7 @@ public class PostController {
     private final CommentLikeRepository commentLikeRepository;
     private final CommentBookmarkRepository commentBookmarkRepository;
     private final UserRepository userRepository;
+    private final PostMapperService postMapperService;
 
     public PostController(
             PostRepository postRepository,
@@ -43,7 +44,8 @@ public class PostController {
             CommentLikeRepository commentLikeRepository,
             CommentBookmarkRepository commentBookmarkRepository,
             UserRepository userRepository,
-            NotificationRepository notificationRepository
+            NotificationRepository notificationRepository,
+            PostMapperService postMapperService
     ) {
         this.postRepository = postRepository;
         this.postLikeRepository = postLikeRepository;
@@ -52,25 +54,88 @@ public class PostController {
         this.commentBookmarkRepository = commentBookmarkRepository;
         this.userRepository = userRepository;
         this.notificationRepository = notificationRepository;
+        this.postMapperService = postMapperService;
     }
+
+    private static final int POST_MAX_CHARS = 600;
+    private static final int EXTENDED_MAX_CHARS = 1200;
+    private static final int TITLE_MAX_CHARS = 200;
+    private static final int MAX_THREAD_SEGMENTS = 10;
 
     private User getCurrentUser(Authentication auth) {
         return userRepository.findByEmail(auth.getName())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
     }
 
-    // 1. Create a Post
+    public record ThreadSegmentRequest(String title, String content) {}
+
+    public record CreateThreadRequest(
+            PostCategory category,
+            PostVisibility visibility,
+            String issuedBy,
+            AnnouncementTag tag,
+            List<ThreadSegmentRequest> segments
+    ) {}
+
+    private int maxCharsFor(PostCategory category) {
+        if (category == PostCategory.ANNOUNCEMENT || category == PostCategory.LOST_AND_FOUND) {
+            return EXTENDED_MAX_CHARS;
+        }
+        return POST_MAX_CHARS;
+    }
+
+    private int visibleCharCount(String content) {
+        if (content == null) return 0;
+        String plain = content.replace("\r\n", "\n").replace("\r", "\n").replaceAll("<[^>]+>", "");
+        return plain.trim().isEmpty() ? 0 : plain.length();
+    }
+
+    private String normalizeContentForStorage(String content) {
+        if (content == null) return "";
+        return content.replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .replaceAll("\n{3,}", "\n\n")
+                .trim();
+    }
+
+    private void validatePostInput(String title, String content, PostCategory category) {
+        String safeTitle = title != null ? title.trim() : "";
+        if (safeTitle.length() > TITLE_MAX_CHARS) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Title cannot exceed " + TITLE_MAX_CHARS + " characters"
+            );
+        }
+        int len = visibleCharCount(content);
+        if (len == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Post content cannot be empty");
+        }
+        int max = maxCharsFor(category);
+        if (len > max) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Content cannot exceed " + max + " characters"
+            );
+        }
+    }
+
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<PostResponse> createPost(
             @RequestParam("title") String title,
             @RequestParam("content") String content,
             @RequestParam("category") PostCategory category,
             @RequestParam("visibility") PostVisibility visibility,
+            @RequestParam(value = "issuedBy", required = false) String issuedBy,
+            @RequestParam(value = "tag", required = false) AnnouncementTag tag,
             @RequestParam(value = "anonymous", defaultValue = "false") boolean anonymous,
             @RequestPart(value = "image", required = false) MultipartFile image,
             Authentication auth
     ) throws IOException {
         User currentUser = getCurrentUser(auth);
+        if (category == PostCategory.ANNOUNCEMENT && currentUser.getRole() != Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed to post announcements");
+        }
+        validatePostInput(title, content, category);
 
         String targetDepartment = null;
         if (visibility == PostVisibility.DEPARTMENT) {
@@ -89,25 +154,27 @@ public class PostController {
             if (originalName != null && originalName.contains(".")) {
                 ext = originalName.substring(originalName.lastIndexOf("."));
             }
-            if (!Set.of(".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif").contains(ext.toLowerCase())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only images or PDF files are allowed");
-            }
             String fileName = UUID.randomUUID() + ext;
-            //Files.copy(image.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-            b2.upload(fileName, image);
-            savedImageUrl = "/uploads/" + fileName;
+            Files.copy(image.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+            savedImageUrl = "http://localhost:8080/uploads/" + fileName;
         }
 
         LostFoundStatus initialStatus = (category == PostCategory.LOST_AND_FOUND)
                 ? LostFoundStatus.PENDING
                 : null;
 
+        AnnouncementTag effectiveTag = (category == PostCategory.ANNOUNCEMENT)
+                ? (tag != null ? tag : AnnouncementTag.GENERAL)
+                : null;
+
         Post post = Post.builder()
                 .title(title.trim())
-                .content(content.trim())
+                .content(normalizeContentForStorage(content))
                 .category(category)
                 .visibility(visibility)
                 .department(targetDepartment)
+                .issuedBy(issuedBy != null && !issuedBy.isBlank() ? issuedBy.trim() : null)
+                .announcementTag(effectiveTag)
                 .anonymous(false)
                 .lostFoundStatus(initialStatus)
                 .imageUrl(savedImageUrl)
@@ -115,40 +182,146 @@ public class PostController {
                 .build();
 
         Post saved = postRepository.save(post);
-        return ResponseEntity.status(HttpStatus.CREATED).body(toPostResponse(saved, currentUser));
+        return ResponseEntity.status(HttpStatus.CREATED).body(postMapperService.toPostResponse(saved, currentUser));
     }
 
-    // 2. Get Feed (Global or Department, optionally filtered by Category tab)
+    @PostMapping("/thread")
+    public ResponseEntity<List<PostResponse>> createThread(
+            @RequestBody CreateThreadRequest req,
+            Authentication auth
+    ) {
+        User currentUser = getCurrentUser(auth);
+        if (req == null || req.segments() == null || req.segments().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thread must contain at least one post");
+        }
+        if (req.segments().size() > MAX_THREAD_SEGMENTS) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Thread cannot exceed " + MAX_THREAD_SEGMENTS + " posts"
+            );
+        }
+
+        PostCategory category = req.category() != null ? req.category() : PostCategory.QUESTION;
+        if (category == PostCategory.ANNOUNCEMENT && currentUser.getRole() != Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed to post announcements");
+        }
+        PostVisibility visibility = req.visibility() != null ? req.visibility() : PostVisibility.GLOBAL;
+
+        String targetDepartment = null;
+        if (visibility == PostVisibility.DEPARTMENT) {
+            if (currentUser.getDepartment() == null || currentUser.getDepartment().isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your profile has no department set");
+            }
+            targetDepartment = currentUser.getDepartment();
+        }
+
+        for (int i = 0; i < req.segments().size(); i++) {
+            ThreadSegmentRequest seg = req.segments().get(i);
+            validatePostInput(seg.title(), seg.content(), category);
+        }
+
+        String threadId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        LostFoundStatus initialStatus = (category == PostCategory.LOST_AND_FOUND) ? LostFoundStatus.PENDING : null;
+        AnnouncementTag effectiveTag = (category == PostCategory.ANNOUNCEMENT)
+                ? (req.tag() != null ? req.tag() : AnnouncementTag.GENERAL)
+                : null;
+        String safeIssuedBy = (req.issuedBy() != null && !req.issuedBy().isBlank()) ? req.issuedBy().trim() : null;
+
+        List<Post> savedPosts = new ArrayList<>();
+        Long prevId = null;
+        for (int i = 0; i < req.segments().size(); i++) {
+            ThreadSegmentRequest seg = req.segments().get(i);
+            String segTitle = (seg.title() != null && !seg.title().isBlank()) ? seg.title().trim() : "Campus Post";
+            Post post = Post.builder()
+                    .title(segTitle)
+                    .content(normalizeContentForStorage(seg.content()))
+                    .category(category)
+                    .visibility(visibility)
+                    .department(targetDepartment)
+                    .issuedBy(i == 0 ? safeIssuedBy : null)
+                    .announcementTag(i == 0 ? effectiveTag : null)
+                    .anonymous(false)
+                    .lostFoundStatus(i == 0 ? initialStatus : null)
+                    .threadId(threadId)
+                    .parentPostId(prevId)
+                    .threadPosition(i)
+                    .author(currentUser)
+                    .build();
+            Post saved = postRepository.save(post);
+            prevId = saved.getId();
+            savedPosts.add(saved);
+        }
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(postMapperService.toPostResponses(savedPosts, currentUser));
+    }
+
     @GetMapping
     public List<PostResponse> getFeed(
             @RequestParam(defaultValue = "GLOBAL") PostVisibility visibility,
             @RequestParam(required = false) PostCategory category,
+            @RequestParam(required = false) AnnouncementTag tag,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "ALL") String timeframe,
             Authentication auth
     ) {
         User currentUser = getCurrentUser(auth);
-        String deptFilter = null;
-        if (visibility == PostVisibility.DEPARTMENT) {
-            deptFilter = currentUser.getDepartment();
-            if (deptFilter == null || deptFilter.isBlank()) return java.util.List.of();
-        }
+        String deptFilter = (visibility == PostVisibility.DEPARTMENT) ? currentUser.getDepartment() : null;
         String trimmedSearch = (search != null) ? search.trim() : null;
         java.time.LocalDateTime since = switch (timeframe.toUpperCase()) {
             case "WEEK" -> java.time.LocalDateTime.now().minusWeeks(1);
             case "MONTH" -> java.time.LocalDateTime.now().minusMonths(1);
             default -> null;
         };
-        return postRepository.findFeedPosts(visibility, deptFilter, category, trimmedSearch, since)
+        List<Post> feedPosts = postRepository.findFeedPosts(visibility, deptFilter, category, tag, trimmedSearch, since)
                 .stream()
                 .limit(30)
-                .map(post -> toPostResponse(post, currentUser))
                 .toList();
+        return postMapperService.toPostResponses(feedPosts, currentUser);
+    }
+
+    private Post resolvePost(String idOrPublicId) {
+        if (idOrPublicId != null && idOrPublicId.chars().allMatch(Character::isDigit)) {
+            return postRepository.findById(Long.parseLong(idOrPublicId))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        }
+        return postRepository.findByPublicId(idOrPublicId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+    }
+
+    private void assertCanViewPost(Post post, User currentUser) {
+        if (post.getVisibility() == PostVisibility.DEPARTMENT
+                && post.getDepartment() != null
+                && !post.getDepartment().equals(currentUser.getDepartment())
+                && currentUser.getRole() != Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed to view this post");
+        }
+    }
+
+    @GetMapping("/{postId}")
+    public PostResponse getPostById(@PathVariable String postId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
+        Post post = resolvePost(postId);
+        assertCanViewPost(post, currentUser);
+        return postMapperService.toPostResponse(post, currentUser);
+    }
+
+    @GetMapping("/{postId}/thread")
+    public List<PostResponse> getPostThread(@PathVariable String postId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
+        Post post = resolvePost(postId);
+        assertCanViewPost(post, currentUser);
+        if (post.getThreadId() == null || post.getThreadId().isBlank()) {
+            return List.of(postMapperService.toPostResponse(post, currentUser));
+        }
+        return postMapperService.toPostResponses(
+                postRepository.findByThreadIdOrderByThreadPositionAscCreatedAtAsc(post.getThreadId()),
+                currentUser
+        );
     }
 
     private void notifyUser(User recipient, User actor, String actionText, Post post) {
         if (recipient == null || actor == null || recipient.getId().equals(actor.getId())) {
-            return; // Never notify yourself
+            return;
         }
         String msg = actor.getFullName() + actionText + "\"" + post.getTitle() + "\"";
         if (msg.length() > 250) {
@@ -160,20 +333,13 @@ public class PostController {
                 .postId(post.getId())
                 .build());
     }
-    @GetMapping("/{postId}")
-    public PostResponse getPost(@PathVariable Long postId, Authentication auth) {
-        User currentUser = getCurrentUser(auth);
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
-        return toPostResponse(post, currentUser);
-    }
-    // 3. Toggle Like on a Post
     @PostMapping("/{postId}/like")
     @Transactional
     public Map<String, Object> toggleLike(@PathVariable Long postId, Authentication auth) {
         User currentUser = getCurrentUser(auth);
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        assertCanViewPost(post, currentUser);
 
         var existingLike = postLikeRepository.findByPostIdAndUserId(postId, currentUser.getId());
         boolean liked;
@@ -190,61 +356,25 @@ public class PostController {
         return Map.of("liked", liked, "likeCount", count);
     }
 
-    // 3b. Notify Post Author on Bookmark
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.utkalcampus.backend.repository.PostBookmarkRepository bookmarks;
-
     @PostMapping("/{postId}/bookmark")
     @Transactional
-    public void addBookmark(@PathVariable Long postId, Authentication auth) {
-        User user = getCurrentUser(auth);
+    public Map<String, String> notifyBookmark(@PathVariable Long postId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
-        if (bookmarks.findByUserIdAndPostId(user.getId(), postId).isEmpty()) {
-            bookmarks.save(new com.utkalcampus.backend.entity.PostBookmark(null, user.getId(), postId));
-            notifyUser(post.getAuthor(), user, " bookmarked your post ", post);
-        }
+        assertCanViewPost(post, currentUser);
+
+        notifyUser(post.getAuthor(), currentUser, " bookmarked your post ", post);
+        return Map.of("status", "ok");
     }
 
-    @DeleteMapping("/{postId}/bookmark")
-    @Transactional
-    public void removeBookmark(@PathVariable Long postId, Authentication auth) {
-        bookmarks.findByUserIdAndPostId(getCurrentUser(auth).getId(), postId).ifPresent(bookmarks::delete);
-    }
-
-    @GetMapping("/bookmarks")
-    public java.util.List<PostResponse> myBookmarks(Authentication auth) {
-        User user = getCurrentUser(auth);
-        return bookmarks.findByUserIdOrderByIdDesc(user.getId()).stream()
-                .flatMap(b -> postRepository.findById(b.getPostId()).stream())
-                .filter(p -> !p.isHidden())
-                .filter(p -> p.getVisibility() != com.utkalcampus.backend.entity.PostVisibility.DEPARTMENT
-                        || p.getAuthor().getId().equals(user.getId())
-                        || (p.getDepartment() != null && p.getDepartment().equals(user.getDepartment())))
-                .map(p -> toPostResponse(p, user))
-                .toList();
-    }
-
-    // 4. Get Replies/Comments for a Post
     @GetMapping("/{postId}/comments")
-    public List<CommentResponse> getComments(Authentication auth, @PathVariable Long postId) {
-        List<Comment> allComments = commentRepository.findByPostIdOrderByCreatedAtAsc(postId);
+    public List<CommentResponse> getComments(Authentication auth, @PathVariable String postId) {
         User currentUser = getCurrentUser(auth);
-        var repliesByParentId = allComments.stream()
-                .filter(c -> c.getParentComment() != null)
-                .collect(java.util.stream.Collectors.groupingBy(c -> c.getParentComment().getId()));
-
-        return allComments.stream()
-                .filter(c -> c.getParentComment() == null)
-                .map(parent -> {
-                    List<CommentResponse> childDtos = repliesByParentId
-                            .getOrDefault(parent.getId(), List.of())
-                            .stream()
-                            .map(reply -> toCommentResponse(reply, List.of(), currentUser))
-                            .toList();
-                    return toCommentResponse(parent, childDtos, currentUser);
-                })
-                .toList();
+        Post post = resolvePost(postId);
+        assertCanViewPost(post, currentUser);
+        List<Comment> allComments = commentRepository.findByPostIdOrderByCreatedAtAsc(post.getId());
+        return postMapperService.toCommentTree(allComments, currentUser);
     }
 
     private static final Gson MEDIA_GSON = new Gson();
@@ -258,9 +388,10 @@ public class PostController {
             @RequestParam("files") MultipartFile[] files,
             Authentication auth
     ) throws IOException {
-        getCurrentUser(auth);
-        postRepository.findById(postId)
+        User currentUser = getCurrentUser(auth);
+        Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        assertCanViewPost(post, currentUser);
 
         if (files == null || files.length == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No files provided");
@@ -286,12 +417,9 @@ public class PostController {
             if (originalName != null && originalName.contains(".")) {
                 ext = originalName.substring(originalName.lastIndexOf("."));
             }
-            if (!Set.of(".jpg", ".jpeg", ".png", ".webp", ".mp4", ".webm").contains(ext.toLowerCase())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported file type");
-            }
             String fileName = UUID.randomUUID() + ext;
-            //Files.copy(file.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-            b2.upload(fileName, file);
+            Files.copy(file.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+
             uploaded.add(new MediaAttachment(
                     "/uploads/" + fileName,
                     isVideo ? "video" : "image",
@@ -303,17 +431,16 @@ public class PostController {
         return ResponseEntity.ok(uploaded);
     }
 
-    // 5. Add a Reply/Comment to a Post
     @PostMapping("/{postId}/comments")
     @Transactional
     public ResponseEntity<CommentResponse> addComment(
-            @PathVariable Long postId,
+            @PathVariable String postId,
             @RequestBody CreateCommentRequest req,
             Authentication auth
     ) {
         User currentUser = getCurrentUser(auth);
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        Post post = resolvePost(postId);
+        assertCanViewPost(post, currentUser);
 
         String trimmedContent = req.content() != null ? req.content().trim() : "";
         List<MediaAttachment> mediaList = req.media() != null ? req.media() : List.of();
@@ -337,7 +464,7 @@ public class PostController {
         if (req.parentCommentId() != null) {
             Comment target = commentRepository.findById(req.parentCommentId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Parent comment not found"));
-            if (!target.getPost().getId().equals(postId)) {
+            if (!target.getPost().getId().equals(post.getId())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Comment does not belong to this post");
             }
             replyToName = target.getAuthor().getFullName();
@@ -376,42 +503,7 @@ public class PostController {
             });
         }
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(toCommentResponse(saved, List.of(), currentUser));
-    }
-
-    private CommentResponse toCommentResponse(Comment c, List<CommentResponse> replies, User currentUser) {
-        boolean isAuthor = currentUser != null && c.getAuthor().getId().equals(currentUser.getId());
-        List<MediaAttachment> media = List.of();
-        if (c.getMediaJson() != null && !c.getMediaJson().isBlank()) {
-            try {
-                media = MEDIA_GSON.fromJson(c.getMediaJson(), new TypeToken<List<MediaAttachment>>() {}.getType());
-            } catch (Exception ignored) {
-                media = List.of();
-            }
-        }
-        long likeCount = commentLikeRepository.countByCommentId(c.getId());
-        boolean likedByCurrentUser = commentLikeRepository.existsByCommentIdAndUserId(c.getId(), currentUser.getId());
-        long bookmarkCount = commentBookmarkRepository.countByCommentId(c.getId());
-        boolean bookmarkedByCurrentUser = commentBookmarkRepository.existsByCommentIdAndUserId(c.getId(), currentUser.getId());
-        return new CommentResponse(
-                c.getId(),
-                c.getPublicId(),
-                c.getContent(),
-                c.getAuthor().getId(),
-                c.getAuthor().getUsername(),
-                c.getAuthor().getFullName(),
-                c.getAuthor().publicPhoto(),
-                c.getReplyToName(),
-                c.getParentComment() != null ? c.getParentComment().getId() : null,
-                isAuthor,
-                likeCount,
-                likedByCurrentUser,
-                bookmarkCount,
-                bookmarkedByCurrentUser,
-                replies,
-                media,
-                c.getCreatedAt()
-        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(postMapperService.toCommentTree(List.of(saved), currentUser).get(0));
     }
 
     @PostMapping("/comments/{commentId}/like")
@@ -458,11 +550,10 @@ public class PostController {
         Comment comment = commentRepository.findById(commentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comment not found"));
 
-        if (!comment.getAuthor().getId().equals(currentUser.getId())) {
+        if (!comment.getAuthor().getId().equals(currentUser.getId()) && currentUser.getRole() != Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the author can delete this comment");
         }
 
-        // Delete nested replies first if this is a top-level comment
         List<Comment> children = commentRepository.findByParentCommentId(commentId);
         commentRepository.deleteAll(children);
         commentRepository.delete(comment);
@@ -470,7 +561,6 @@ public class PostController {
         return ResponseEntity.noContent().build();
     }
 
-    // 6. Mark Lost & Found Post as RESOLVED (Author only)
     @PatchMapping("/{postId}/resolve")
     public PostResponse markResolved(@PathVariable Long postId, Authentication auth) {
         User currentUser = getCurrentUser(auth);
@@ -485,9 +575,9 @@ public class PostController {
         }
 
         post.setLostFoundStatus(LostFoundStatus.RESOLVED);
-        return toPostResponse(postRepository.save(post), currentUser);
+        return postMapperService.toPostResponse(postRepository.save(post), currentUser);
     }
-    // 7. Delete a Post (Author only)
+
     @DeleteMapping("/{postId}")
     @Transactional
     public ResponseEntity<?> deletePost(@PathVariable Long postId, Authentication auth) {
@@ -495,7 +585,7 @@ public class PostController {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
 
-        if (!post.getAuthor().getId().equals(currentUser.getId())) {
+        if (!post.getAuthor().getId().equals(currentUser.getId()) && currentUser.getRole() != Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the author can delete this post");
         }
 
@@ -504,70 +594,5 @@ public class PostController {
         postRepository.delete(post);
 
         return ResponseEntity.noContent().build();
-    }
-    // 8. Edit Own Post (Author only)
-    @PutMapping("/{postId}")
-    public PostResponse updatePost(
-            @PathVariable Long postId,
-            @Valid @RequestBody UpdatePostRequest req,
-            Authentication auth
-    ) {
-        User currentUser = getCurrentUser(auth);
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
-
-        if (!post.getAuthor().getId().equals(currentUser.getId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the author can edit this post");
-        }
-
-        post.setTitle(req.title().trim());
-        post.setContent(req.content().trim());
-
-        if (req.removeAttachment() && post.getImageUrl() != null) {
-            // delete of local file if stored in uploads/
-            String url = post.getImageUrl();
-            int idx = url.indexOf("/uploads/");
-            if (idx != -1) {
-                String fileName = url.substring(idx + "/uploads/".length());
-                try {
-                    b2.delete(fileName);
-                    //Files.deleteIfExists(Paths.get("uploads").resolve(fileName));
-                } catch (RuntimeException ignored) {}
-            }
-            post.setImageUrl(null);
-        }
-
-        return toPostResponse(postRepository.save(post), currentUser);
-    }
-
-    private PostResponse toPostResponse(Post post, User currentUser) {
-        long likes = postLikeRepository.countByPostId(post.getId());
-        long comments = commentRepository.countByPostId(post.getId());
-        boolean likedByMe = postLikeRepository.existsByPostIdAndUserId(post.getId(), currentUser.getId());
-        boolean isAuthor = post.getAuthor().getId().equals(currentUser.getId());
-
-        return new PostResponse(
-                post.getId(),
-                post.getPublicId(),
-                post.getTitle(),
-                post.getContent(),
-                post.getCategory(),
-                post.getVisibility(),
-                post.getDepartment(),
-                false,
-                post.getAuthor().getId(),
-                post.getAuthor().getUsername(),
-                post.getAuthor().getFullName(),
-                post.getAuthor().publicPhoto(),
-                post.getLostFoundStatus(),
-                post.getImageUrl(),
-                likes,
-                comments,
-                likedByMe,
-                isAuthor,
-                post.getCreatedAt(),
-                post.getAnnouncementType(),
-                post.isPinned()
-        );
     }
 }

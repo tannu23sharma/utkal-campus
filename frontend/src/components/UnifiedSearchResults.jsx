@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
-import { plainText } from '../utils/plainText.js';
 
 export default function UnifiedSearchResults({ query }) {
     const [posts, setPosts] = useState([]);
@@ -13,11 +12,7 @@ export default function UnifiedSearchResults({ query }) {
         let cancelled = false;
         setLoading(true);
         Promise.all([
-            Promise.all(['GLOBAL', 'DEPARTMENT'].map((visibility) =>
-                api.get('/posts', { params: { visibility, search: (query || '').trim() } })
-            ))
-                .then(([a, b]) => ({ data: [...a.data, ...b.data] }))
-                .catch(() => ({ data: [] })),
+            api.get('/posts').catch(() => ({ data: [] })),
             api.get('/resources').catch(() => ({ data: [] })),
         ]).then(([postsRes, resRes]) => {
             if (cancelled) return;
@@ -34,7 +29,7 @@ export default function UnifiedSearchResults({ query }) {
         return () => {
             cancelled = true;
         };
-    }, [query]);
+    }, []);
 
     const results = useMemo(() => {
         const q = (query || '').trim().toLowerCase();
@@ -55,9 +50,9 @@ export default function UnifiedSearchResults({ query }) {
             items.push({
                 key: `${isAnnouncement ? 'ann' : isLostFound ? 'lf' : 'post'}-${p.id}`,
                 type: isAnnouncement ? 'Announcement' : isLostFound ? 'Lost & Found' : 'Post',
-                title: plainText(p.title || p.content),
+                title: p.title || p.content,
                 subtitle: isAnnouncement ? null : p.authorName,
-                snippet: p.title ? plainText(p.content) : null,
+                snippet: p.title ? p.content : null,
                 createdAt: p.createdAt,
                 isPinned: Boolean(p.isPinned),
                 to: isAnnouncement ? `/announcements/${p.id}` : `/posts/${p.id}`,

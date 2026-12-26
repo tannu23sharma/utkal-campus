@@ -1,3 +1,5 @@
+import { clearFeedCache } from './feedCache';
+
 const USER_SCOPED_KEYS = [
     'token',
     'user',
@@ -10,6 +12,7 @@ const USER_SCOPED_KEYS = [
 ];
 
 export function clearAuthSession() {
+    clearFeedCache();
     for (const key of USER_SCOPED_KEYS) {
         localStorage.removeItem(key);
     }

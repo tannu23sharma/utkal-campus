@@ -2,11 +2,8 @@ import { useEffect, useState } from 'react';
 import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
 import { NotificationsSkeleton } from './Skeletons';
-import { useNavigate } from 'react-router-dom';
-import { plainText } from '../utils/plainText';
 
 export default function NotificationsPage() {
-    const navigate = useNavigate();
     const [notifications, setNotifications] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -66,7 +63,7 @@ export default function NotificationsPage() {
                 <NotificationsSkeleton count={5} />
             ) : error ? (
                 <div className="py-12 text-center space-y-2">
-                    <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">{error}</p>
                     <button
                         type="button"
                         onClick={fetchNotifications}
@@ -84,13 +81,12 @@ export default function NotificationsPage() {
                     {safeNotifications.map((n, idx) => (
                         <div
                             key={n.id ?? idx}
-                            onClick={() => n.postId && navigate(`/posts/${n.postId}`)}
-                            className={`py-4 px-3 cursor-pointer space-y-1 ${
+                            className={`py-4 px-3 space-y-1 ${
                                 !n.isRead ? 'bg-indigo-50/60 dark:bg-indigo-950/30 rounded-lg' : ''
                             }`}
                         >
                             <p className="text-sm text-slate-800 dark:text-slate-200">
-                                {plainText(n.message) || 'New notification'}
+                                {n.message || 'New notification'}
                             </p>
                             {n.createdAt && (
                                 <p className="text-xs text-slate-400">

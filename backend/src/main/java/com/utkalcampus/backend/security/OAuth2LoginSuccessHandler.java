@@ -109,7 +109,7 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
             if (existingOpt.isPresent()) {
                 user = existingOpt.get();
                 if (!user.isEmailVerified()) {
-                    redirectWithError(response, "unverified_local_account&email=" + urlEncode(normalizedEmail));
+                    redirectWithError(response, "unverified_local_account");
                     return;
                 }
                 upsertIdentity(user, provider, subject, normalizedEmail);
@@ -118,7 +118,6 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
                         .fullName(displayName)
                         .username(generateUniqueUsername(displayName))
                         .email(normalizedEmail)
-                        .department(null)
                         .role(Role.STUDENT)
                         .profileCompleted(false)
                         .emailVerified(true)
@@ -212,7 +211,6 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
                 }
             }
         } catch (Exception ignored) {
-            // Fall through if GitHub email API call fails
         }
         Object attrEmail = oauthUser.getAttribute("email");
         return attrEmail != null && !attrEmail.toString().isBlank()

@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { FolderLinearIcon } from '@solar-icons/react';
 import ConfirmModal from './ConfirmModal';
 import api from '../api/axios';
 import ResourceCard from './ResourceCard';
 import { ResourcesSkeleton } from './Skeletons';
+import NewItemsPill from './NewItemsPill';
+import { getFeedCache, setFeedCache } from '../utils/feedCache';
+import { useToast } from '../context/ToastContext';
+import { resourceFolderPath, resourcePath, slugify } from '../utils/routes';
 
 const CATEGORY_LABELS = {
     PYQ: 'Previous Year Questions (PYQs)',
@@ -18,32 +23,73 @@ function truncateMiddle(label, maxChars = 16) {
 }
 
 export default function ResourcesVault({ searchQuery = '' }) {
-    const [resources, setResources] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
+    const navigate = useNavigate();
+    const { courseSlug, yearSlug, subjectSlug } = useParams();
+    const toast = useToast();
+    const initialCached = getFeedCache('resources');
+    const [resources, setResources] = useState(() => initialCached?.items || []);
+    const [bufferedResources, setBufferedResources] = useState([]);
+    const [loading, setLoading] = useState(() => !initialCached?.items);
+    const resourcesRef = useRef(resources);
+    resourcesRef.current = resources;
 
-    // Folder navigation hierarchy: Department -> Academic Year -> Semester -> Subject -> Resources
-    const [selectedDept, setSelectedDept] = useState(null);
-    const [selectedYear, setSelectedYear] = useState(null);
-    const [selectedSem, setSelectedSem] = useState(null);
-    const [selectedSubject, setSelectedSubject] = useState(null);
+    const getCourseSlug = (r) => r.courseSlug || slugify(r.courseShortName || r.courseName, 'general');
+    const getYearSlug = (r) => r.yearSlug || slugify(r.academicYear, 'unspecified-year');
+    const getSubjectSlug = (r) => r.subjectSlug || slugify(r.subjectName, 'general');
 
-    const fetchResources = async () => {
-        setLoading(true);
-        setError('');
+    const fetchResources = async ({ background = false } = {}) => {
+        const cached = getFeedCache('resources');
+        if (!background && !cached?.items) {
+            setLoading(true);
+        }
         try {
             const { data } = await api.get('/resources');
-            setResources(data);
-        } catch {
-            setError('Failed to load resources.');
+            const list = Array.isArray(data) ? data : [];
+            const current = resourcesRef.current;
+
+            if (background && current.length > 0) {
+                const existingIds = new Set(current.map((r) => r.id));
+                const newer = list.filter((r) => !existingIds.has(r.id));
+                if (newer.length > 0) {
+                    setBufferedResources((prev) => {
+                        const prevIds = new Set(prev.map((r) => r.id));
+                        return [...newer.filter((r) => !prevIds.has(r.id)), ...prev];
+                    });
+                }
+            } else {
+                setResources(list);
+                setFeedCache('resources', { items: list });
+                setBufferedResources([]);
+            }
+        } catch (err) {
+            if (resourcesRef.current.length === 0) {
+                toast.error(err.response?.data?.message || 'Failed to load resources.');
+            }
         } finally {
             setLoading(false);
         }
     };
 
     useEffect(() => {
-        fetchResources();
+        const cached = getFeedCache('resources');
+        fetchResources({ background: Boolean(cached?.items) });
+        const timer = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchResources({ background: true });
+            }
+        }, 20000);
+        return () => clearInterval(timer);
     }, []);
+
+    const applyBufferedResources = () => {
+        if (bufferedResources.length === 0) return;
+        const existingIds = new Set(resources.map((r) => r.id));
+        const merged = [...bufferedResources.filter((r) => !existingIds.has(r.id)), ...resources];
+        setResources(merged);
+        setFeedCache('resources', { items: merged });
+        setBufferedResources([]);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     const [pendingDeleteId, setPendingDeleteId] = useState(null);
     const [deleting, setDeleting] = useState(false);
@@ -64,81 +110,104 @@ export default function ResourcesVault({ searchQuery = '' }) {
         }
     };
 
-    // Derived folder levels
     const filteredResources = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         if (!q) return resources;
         return resources.filter(
             (r) =>
                 (r.title || '').toLowerCase().includes(q) ||
-                (r.department || '').toLowerCase().includes(q) ||
+                (r.courseShortName || '').toLowerCase().includes(q) ||
+                (r.courseName || '').toLowerCase().includes(q) ||
                 (r.subjectName || '').toLowerCase().includes(q) ||
                 (r.academicYear || '').toLowerCase().includes(q)
         );
     }, [resources, searchQuery]);
 
-    const departments = useMemo(() => {
-        const map = {};
+    const courses = useMemo(() => {
+        const map = new Map();
         filteredResources.forEach((r) => {
-            const dept = r.department || 'General';
-            map[dept] = (map[dept] || 0) + 1;
+            const slug = getCourseSlug(r);
+            const label = r.courseShortName || r.courseName || 'General';
+            if (!map.has(slug)) {
+                map.set(slug, { slug, label, count: 0 });
+            }
+            map.get(slug).count += 1;
         });
-        return Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
+        return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
     }, [filteredResources]);
 
-    const academicYears = useMemo(() => {
-        if (!selectedDept) return [];
-        const map = {};
-        resources
-            .filter((r) => (r.department || 'General') === selectedDept)
-            .forEach((r) => {
-                const yr = r.academicYear?.trim() || 'Unspecified Year';
-                map[yr] = (map[yr] || 0) + 1;
-            });
-        return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0]));
-    }, [resources, selectedDept]);
+    const selectedCourseObj = useMemo(
+        () => (courseSlug ? courses.find((c) => c.slug === courseSlug) || null : null),
+        [courses, courseSlug]
+    );
 
-    const semesters = useMemo(() => {
-        if (!selectedDept || !selectedYear) return [];
-        const map = {};
+    const academicYears = useMemo(() => {
+        if (!courseSlug) return [];
+        const map = new Map();
         resources
-            .filter(
-                (r) =>
-                    (r.department || 'General') === selectedDept &&
-                    (r.academicYear?.trim() || 'Unspecified Year') === selectedYear
-            )
+            .filter((r) => getCourseSlug(r) === courseSlug)
             .forEach((r) => {
-                const sem = r.semester ? `Semester ${r.semester}` : 'General';
-                map[sem] = (map[sem] || 0) + 1;
+                const slug = getYearSlug(r);
+                const label = r.academicYear?.trim() || 'Unspecified Year';
+                if (!map.has(slug)) {
+                    map.set(slug, { slug, label, count: 0 });
+                }
+                map.get(slug).count += 1;
             });
-        return Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
-    }, [resources, selectedDept, selectedYear]);
+        return Array.from(map.values()).sort((a, b) => b.label.localeCompare(a.label));
+    }, [resources, courseSlug]);
+
+    const selectedYearObj = useMemo(
+        () => (yearSlug ? academicYears.find((y) => y.slug === yearSlug) || null : null),
+        [academicYears, yearSlug]
+    );
 
     const subjects = useMemo(() => {
-        if (!selectedDept || !selectedYear) return [];
-        const map = {};
+        if (!courseSlug || !yearSlug) return [];
+        const map = new Map();
         resources
-            .filter(
-                (r) =>
-                    (r.department || 'General') === selectedDept &&
-                    (r.academicYear?.trim() || 'Unspecified Year') === selectedYear
-            )
+            .filter((r) => getCourseSlug(r) === courseSlug && getYearSlug(r) === yearSlug)
             .forEach((r) => {
-                const subj = (r.subjectName || 'General').trim();
-                map[subj] = (map[subj] || 0) + 1;
+                const slug = getSubjectSlug(r);
+                const label = (r.subjectName || 'General').trim();
+                if (!map.has(slug)) {
+                    map.set(slug, { slug, label, count: 0 });
+                }
+                map.get(slug).count += 1;
             });
-        return Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
-    }, [resources, selectedDept, selectedYear]);
+        return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
+    }, [resources, courseSlug, yearSlug]);
+
+    const selectedSubjectObj = useMemo(
+        () => (subjectSlug ? subjects.find((s) => s.slug === subjectSlug) || null : null),
+        [subjects, subjectSlug]
+    );
+
+    useEffect(() => {
+        if (!loading && courseSlug && !yearSlug && !subjectSlug && !selectedCourseObj) {
+            let active = true;
+            api.get(`/resources/${encodeURIComponent(courseSlug)}`)
+                .then(({ data }) => {
+                    if (active && data?.publicId) {
+                        navigate(resourcePath(data), { replace: true });
+                    }
+                })
+                .catch(() => {});
+            return () => {
+                active = false;
+            };
+        }
+    }, [loading, courseSlug, yearSlug, subjectSlug, selectedCourseObj, navigate]);
 
     const subjectResources = useMemo(() => {
-        if (!selectedDept || !selectedYear || !selectedSubject) return [];
+        if (!courseSlug || !yearSlug || !subjectSlug) return [];
         return resources.filter(
             (r) =>
-                (r.department || 'General') === selectedDept &&
-                (r.academicYear?.trim() || 'Unspecified Year') === selectedYear &&
-                (r.subjectName || 'General').trim() === selectedSubject
+                getCourseSlug(r) === courseSlug &&
+                getYearSlug(r) === yearSlug &&
+                getSubjectSlug(r) === subjectSlug
         );
-    }, [resources, selectedDept, selectedYear, selectedSubject]);
+    }, [resources, courseSlug, yearSlug, subjectSlug]);
 
     const groupedByType = useMemo(() => {
         return subjectResources.reduce((acc, doc) => {
@@ -149,88 +218,83 @@ export default function ResourcesVault({ searchQuery = '' }) {
         }, {});
     }, [subjectResources]);
 
+    const selectedCourseLabel = selectedCourseObj?.label || courseSlug;
+    const selectedYearLabel = selectedYearObj?.label || yearSlug;
+    const selectedSubjectLabel = selectedSubjectObj?.label || subjectSlug;
+
     const resetToLevel = (level) => {
         if (level === 0) {
-            setSelectedDept(null);
-            setSelectedYear(null);
-            setSelectedSem(null);
-            setSelectedSubject(null);
+            navigate(resourceFolderPath());
         } else if (level === 1) {
-            setSelectedYear(null);
-            setSelectedSem(null);
-            setSelectedSubject(null);
+            navigate(resourceFolderPath({ courseSlug }));
         } else if (level === 2) {
-            setSelectedSem(null);
-            setSelectedSubject(null);
-        } else if (level === 3) {
-            setSelectedSubject(null);
+            navigate(resourceFolderPath({ courseSlug, yearSlug }));
         }
     };
 
     return (
         <div className="space-y-4">
-            {/* Breadcrumb Navigation */}
+            <NewItemsPill
+                items={bufferedResources}
+                singular="new resource"
+                plural="new resources"
+                onApply={applyBufferedResources}
+            />
             <nav aria-label="Breadcrumb" className="flex items-center flex-nowrap min-w-0 overflow-hidden gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <button
                     type="button"
                     onClick={() => resetToLevel(0)}
                     className={`shrink-0 hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-                        !selectedDept ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
+                        !courseSlug ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
                     }`}
                 >
-                    Departments
+                    Courses
                 </button>
-                {selectedDept && (
+                {courseSlug && (
                     <>
                         <span className="shrink-0">/</span>
                         <button
                             type="button"
                             onClick={() => resetToLevel(1)}
-                            title={selectedDept}
-                            aria-label={selectedDept}
+                            title={selectedCourseLabel}
+                            aria-label={selectedCourseLabel}
                             className={`min-w-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-                                !selectedYear ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
+                                !yearSlug ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
                             }`}
                         >
-                            {truncateMiddle(selectedDept, 16)}
+                            {truncateMiddle(selectedCourseLabel, 16)}
                         </button>
                     </>
                 )}
-                {selectedYear && (
+                {yearSlug && (
                     <>
                         <span className="shrink-0">/</span>
                         <button
                             type="button"
                             onClick={() => resetToLevel(2)}
-                            title={selectedYear}
-                            aria-label={selectedYear}
+                            title={selectedYearLabel}
+                            aria-label={selectedYearLabel}
                             className={`shrink-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-                                !selectedSubject ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
+                                !subjectSlug ? 'font-semibold text-slate-900 dark:text-slate-100' : ''
                             }`}
                         >
-                            {truncateMiddle(selectedYear, 12)}
+                            {truncateMiddle(selectedYearLabel, 12)}
                         </button>
                     </>
                 )}
-                {selectedSubject && (
+                {subjectSlug && (
                     <>
                         <span className="shrink-0">/</span>
                         <span
-                            title={selectedSubject}
-                            aria-label={selectedSubject}
+                            title={selectedSubjectLabel}
+                            aria-label={selectedSubjectLabel}
                             className="min-w-0 whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100"
                         >
-                            {truncateMiddle(selectedSubject, 18)}
+                            {truncateMiddle(selectedSubjectLabel, 18)}
                         </span>
                     </>
                 )}
             </nav>
-
-            {error && (
-                <div className="p-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
-                    {error}
-                </div>
-            )}
 
             {loading ? (
                 <ResourcesSkeleton count={5} />
@@ -238,20 +302,19 @@ export default function ResourcesVault({ searchQuery = '' }) {
                 <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
                     No academic resources found.
                 </p>
-            ) : !selectedDept ? (
-                /* Level 1: Departments */
+            ) : !courseSlug ? (
                 <div className="space-y-1">
-                    {departments.map(([dept]) => (
+                    {courses.map((courseItem) => (
                         <button
-                            key={dept}
+                            key={courseItem.slug}
                             type="button"
-                            onClick={() => setSelectedDept(dept)}
+                            onClick={() => navigate(resourceFolderPath({ courseSlug: courseItem.slug }))}
                             className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
                         >
                             <div className="flex items-center gap-3 min-w-0">
                                 <FolderLinearIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                                 <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                    {dept}
+                                    {courseItem.label}
                                 </span>
                             </div>
                             <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0">
@@ -260,49 +323,64 @@ export default function ResourcesVault({ searchQuery = '' }) {
                         </button>
                     ))}
                 </div>
-            ) : !selectedYear ? (
-                /* Level 2: Academic Years (Folder-style) */
-                <div className="space-y-1">
-                    {academicYears.map(([yr]) => (
-                        <button
-                            key={yr}
-                            type="button"
-                            onClick={() => setSelectedYear(yr)}
-                            className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
-                        >
-                            <div className="flex items-center gap-3 min-w-0">
-                                <FolderLinearIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                    {yr}
+            ) : !yearSlug ? (
+                academicYears.length === 0 ? (
+                    <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
+                        No academic resources found for this course.
+                    </p>
+                ) : (
+                    <div className="space-y-1">
+                        {academicYears.map((yr) => (
+                            <button
+                                key={yr.slug}
+                                type="button"
+                                onClick={() => navigate(resourceFolderPath({ courseSlug, yearSlug: yr.slug }))}
+                                className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
+                            >
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <FolderLinearIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                    <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                        {yr.label}
+                                    </span>
+                                </div>
+                                <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0">
+                                    ›
                                 </span>
-                            </div>
-                            <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0">
-                                ›
-                            </span>
-                        </button>
-                    ))}
-                </div>
-            ) : !selectedSubject ? (
-                /* Level 3: Subjects */
-                <div className="space-y-1">
-                    {subjects.map(([subj]) => (
-                        <button
-                            key={subj}
-                            type="button"
-                            onClick={() => setSelectedSubject(subj)}
-                            className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
-                        >
-                            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                {subj}
-                            </span>
-                            <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300">
-                                ›
-                            </span>
-                        </button>
-                    ))}
-                </div>
+                            </button>
+                        ))}
+                    </div>
+                )
+            ) : !subjectSlug ? (
+                subjects.length === 0 ? (
+                    <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
+                        No subjects found for this year.
+                    </p>
+                ) : (
+                    <div className="space-y-1">
+                        {subjects.map((subj) => (
+                            <button
+                                key={subj.slug}
+                                type="button"
+                                onClick={() =>
+                                    navigate(resourceFolderPath({ courseSlug, yearSlug, subjectSlug: subj.slug }))
+                                }
+                                className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
+                            >
+                                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                    {subj.label}
+                                </span>
+                                <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300">
+                                    ›
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+                )
+            ) : subjectResources.length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
+                    No academic resources found in this folder.
+                </p>
             ) : (
-                /* Level 5: Subject Resources */
                 <div className="space-y-6">
                     {Object.entries(groupedByType).map(([catLabel, docs]) => (
                         <section key={catLabel} className="space-y-1">

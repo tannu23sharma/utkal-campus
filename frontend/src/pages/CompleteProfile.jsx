@@ -1,35 +1,38 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-import DepartmentSelect from '../components/DepartmentSelect';
+import CourseSelect from '../components/CourseSelect';
+import { useToast } from '../context/ToastContext';
 
 export default function CompleteProfile() {
     const navigate = useNavigate();
+    const toast = useToast();
     const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
 
     const [fullName, setFullName] = useState(storedUser.fullName || '');
-    const [department, setDepartment] = useState('Computer Science & Applications');
-    const [course, setCourse] = useState('');
+    const [course, setCourse] = useState(storedUser.course || '');
+    const [courseId, setCourseId] = useState(storedUser.courseId || null);
     const [startingYear, setStartingYear] = useState('');
     const [passingOutYear, setPassingOutYear] = useState('');
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState('');
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         const start = startingYear ? Number(startingYear) : null;
         const end = passingOutYear ? Number(passingOutYear) : null;
         if (start && end && end < start) {
-            setError('Year of Passing Out must be greater than or equal to Starting Year.');
+            toast.error('Year of Passing Out must be greater than or equal to Starting Year.');
+            return;
+        }
+        if (!courseId) {
+            toast.error('Please select an official Utkal University course.');
             return;
         }
         setSaving(true);
-        setError('');
         try {
             const { data } = await api.put('/profile', {
                 fullName,
-                department,
-                course: course.trim() || null,
+                courseId,
                 startingYear: start,
                 passingOutYear: end,
             });
@@ -39,7 +42,9 @@ export default function CompleteProfile() {
                 JSON.stringify({
                     ...storedUser,
                     fullName: data.fullName,
+                    departmentId: data.departmentId,
                     department: data.department,
+                    courseId: data.courseId,
                     course: data.course,
                     startingYear: data.startingYear,
                     passingOutYear: data.passingOutYear,
@@ -47,8 +52,8 @@ export default function CompleteProfile() {
                 })
             );
             navigate('/', { replace: true });
-        } catch {
-            setError('Could not save your details. Please try again.');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Could not save your details. Please try again.');
         } finally {
             setSaving(false);
         }
@@ -69,12 +74,6 @@ export default function CompleteProfile() {
                     </p>
                 </div>
 
-                {error && (
-                    <div className="mt-4 p-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
-                        {error}
-                    </div>
-                )}
-
                 <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                     <div>
                         <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -91,23 +90,14 @@ export default function CompleteProfile() {
 
                     <div>
                         <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                            Department / Programme
+                            Course / Programme
                         </label>
-                        <DepartmentSelect
-                            value={department}
-                            onChange={(e) => setDepartment(e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                            Course
-                        </label>
-                        <input
-                            type="text"
-                            placeholder="Course"
+                        <CourseSelect
                             value={course}
-                            onChange={(e) => setCourse(e.target.value)}
+                            onChange={(e) => {
+                                setCourse(e.target.value);
+                                setCourseId(e.target.courseId ?? null);
+                            }}
                             className={inputClass}
                         />
                     </div>

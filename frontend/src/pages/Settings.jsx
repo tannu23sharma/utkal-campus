@@ -5,7 +5,7 @@ import { useSmartBack } from '../utils/useSmartBack';
 import api from '../api/axios';
 import ThemeToggle from '../components/ThemeToggle';
 import { clearAuthSession } from '../utils/authSession';
-import { saveSettings } from '../utils/settings';
+import { useToast } from '../context/ToastContext';
 
 const LOCKOUT_MESSAGE = 'At least one sign-in method required';
 
@@ -41,6 +41,8 @@ function MicrosoftLogo() {
 
 const OAUTH_PROVIDERS = [
     { id: 'google', name: 'Google', Logo: GoogleLogo },
+    { id: 'github', name: 'GitHub', Logo: GitHubLogo },
+    { id: 'microsoft', name: 'Microsoft', Logo: MicrosoftLogo },
 ];
 
 const VISIBILITY_OPTIONS = [
@@ -97,39 +99,27 @@ export default function Settings() {
         loading: true,
     });
     const [busyProvider, setBusyProvider] = useState(null);
-    const [toast, setToast] = useState(() => {
+    const toast = useToast();
+
+    useEffect(() => {
         const linked = searchParams.get('linked');
         const linkError = searchParams.get('linkError');
         const passwordUpdated = searchParams.get('passwordUpdated');
         if (passwordUpdated) {
-            return { type: 'success', message: 'Password updated successfully.' };
-        }
-        if (linked) {
+            toast.success('Password updated.');
+        } else if (linked) {
             const label = OAUTH_PROVIDERS.find((p) => p.id === linked)?.name || linked;
-            return { type: 'success', message: `${label} account connected.` };
+            toast.success(`${label} account connected.`);
+        } else if (linkError === 'identity_already_linked') {
+            toast.error('That OAuth account is already linked to another user.');
+        } else if (linkError) {
+            toast.error('Could not link OAuth account. Please try again.');
         }
-        if (linkError === 'identity_already_linked') {
-            return { type: 'error', message: 'That OAuth account is already linked to another user.' };
-        }
-        if (linkError) {
-            return { type: 'error', message: 'Could not link OAuth account. Please try again.' };
-        }
-        return null;
-    }); // { type: 'success' | 'error', message }
-
-    const showToast = (type, message) => {
-        setToast({ type, message });
-    };
-
-    useEffect(() => {
-        if (!toast) return;
-        const t = setTimeout(() => setToast(null), 4000);
-        return () => clearTimeout(t);
-    }, [toast]);
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         const prevTitle = document.title;
-        document.title = 'Account Settings — Utkal Campus';
+        document.title = 'Settings';
         return () => {
             document.title = prevTitle;
         };
@@ -195,13 +185,17 @@ export default function Settings() {
         };
     }, [visibilityOpen, postVisibilityOpen]);
 
-    const update = (next) => {
-        setPrefs((p) => ({ ...p, ...next }));
-        setPrivacy((p) => ({ ...p, ...next }));
-        saveSettings(next).catch(() => showToast('error', 'Could not save setting.'));
+    const updatePrefs = (next) => {
+        const updated = { ...prefs, ...next };
+        setPrefs(updated);
+        localStorage.setItem('userPrefs', JSON.stringify(updated));
     };
-    const updatePrefs = update;
-    const updatePrivacy = update;
+
+    const updatePrivacy = (next) => {
+        const updated = { ...privacy, ...next };
+        setPrivacy(updated);
+        localStorage.setItem('userPrivacy', JSON.stringify(updated));
+    };
 
     const handleLogout = () => {
         clearAuthSession();
@@ -216,7 +210,7 @@ export default function Settings() {
             window.location.assign(`/oauth2/authorization/${providerId}`);
         } catch (err) {
             setBusyProvider(null);
-            showToast('error', err.response?.data?.error || 'Could not start account linking.');
+            toast.error(err.response?.data?.error || 'Could not start account linking.');
         }
     };
 
@@ -224,7 +218,7 @@ export default function Settings() {
         if (busyProvider) return;
         const activeMethods = (security.hasPassword ? 1 : 0) + security.identities.length;
         if (activeMethods <= 1) {
-            showToast('error', LOCKOUT_MESSAGE);
+            toast.error(LOCKOUT_MESSAGE);
             return;
         }
         setBusyProvider(providerId);
@@ -236,9 +230,9 @@ export default function Settings() {
                 identities: Array.isArray(data.identities) ? data.identities : [],
                 loading: false,
             });
-            showToast('success', data.message || 'Account disconnected.');
+            toast.success(data.message || 'Account disconnected.');
         } catch (err) {
-            showToast('error', err.response?.data?.error || 'Could not unlink provider.');
+            toast.error(err.response?.data?.error || 'Could not unlink provider.');
         } finally {
             setBusyProvider(null);
         }
@@ -248,7 +242,7 @@ export default function Settings() {
         if (busyProvider) return;
         const activeMethods = (security.hasPassword ? 1 : 0) + security.identities.length;
         if (activeMethods <= 1) {
-            showToast('error', LOCKOUT_MESSAGE);
+            toast.error(LOCKOUT_MESSAGE);
             return;
         }
         setBusyProvider('password');
@@ -260,9 +254,9 @@ export default function Settings() {
                 identities: Array.isArray(data.identities) ? data.identities : [],
                 loading: false,
             });
-            showToast('success', data.message || 'Password sign-in disabled.');
+            toast.success(data.message || 'Password sign-in disabled.');
         } catch (err) {
-            showToast('error', err.response?.data?.error || 'Could not disable Password.');
+            toast.error(err.response?.data?.error || 'Could not disable Password.');
         } finally {
             setBusyProvider(null);
         }
@@ -290,29 +284,6 @@ export default function Settings() {
                 </div>
             </header>
 
-            {toast && (
-                <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)]">
-                    <div
-                        role="status"
-                        className={`px-4 py-3 rounded-xl shadow-lg text-xs font-medium flex items-center justify-between gap-3 ${
-                            toast.type === 'error'
-                                ? 'bg-rose-600 text-white'
-                                : 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                        }`}
-                    >
-                        <span>{toast.message}</span>
-                        <button
-                            type="button"
-                            onClick={() => setToast(null)}
-                            aria-label="Dismiss notification"
-                            className="opacity-75 hover:opacity-100 text-xs shrink-0"
-                        >
-                            ✕
-                        </button>
-                    </div>
-                </div>
-            )}
-
             <main className="max-w-2xl mx-auto px-4 py-2 divide-y divide-slate-200/70 dark:divide-slate-800/70">
                 {/* Preferences */}
                 <section className="py-4 space-y-1">
@@ -326,6 +297,16 @@ export default function Settings() {
                         <div className="shrink-0">
                             <ThemeToggle />
                         </div>
+                    </div>
+                    <div className="min-h-[44px] flex items-center justify-between gap-4 py-2">
+                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                            Email notifications
+                        </div>
+                        <Switch
+                            checked={Boolean(prefs.emailNotifs)}
+                            onChange={(val) => updatePrefs({ emailNotifs: val })}
+                            label="Email notifications"
+                        />
                     </div>
                 </section>
 
@@ -450,7 +431,7 @@ export default function Settings() {
                         Security
                     </h2>
 
-                    {/* Password (Top Action — only when enabled) */}
+                    {/* Password (Top Action - only when enabled) */}
                     {security.hasPassword && (
                         <div className="min-h-[44px] flex items-center justify-between gap-4 py-1">
                             <div className="text-sm font-medium text-slate-900 dark:text-slate-100">

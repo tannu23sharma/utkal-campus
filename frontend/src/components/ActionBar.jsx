@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useToast } from '../context/ToastContext';
 import {
     BookmarkBoldIcon,
     BookmarkLinearIcon,
@@ -24,7 +24,7 @@ export default function ActionBar({
     onComment,
     onToggleBookmark,
 }) {
-    const [copied, setCopied] = useState(false);
+    const toast = useToast();
 
     const handleShare = async (e) => {
         e.preventDefault();
@@ -38,16 +38,29 @@ export default function ActionBar({
             }
         } else if (navigator.clipboard) {
             await navigator.clipboard.writeText(url);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
+            toast.success('Link copied');
         }
     };
 
     return (
         <div
             onClick={(e) => e.stopPropagation()}
-            className="pt-1 flex items-center justify-between max-w-sm text-xs text-slate-500 dark:text-slate-400"
+            className="pt-0.5 flex items-center justify-between max-w-sm text-xs text-slate-500 dark:text-slate-400"
         >
+            <button
+                type="button"
+                onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onComment?.();
+                }}
+                aria-label="Comment"
+                className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+            >
+                <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
+                <span>{commentCount}</span>
+            </button>
+
             <button
                 type="button"
                 onClick={(e) => {
@@ -56,7 +69,7 @@ export default function ActionBar({
                     onToggleLike?.();
                 }}
                 aria-label="Like"
-                className={`min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 transition ${
+                className={`min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 transition ${
                     liked
                         ? 'text-rose-600 dark:text-rose-400'
                         : 'text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
@@ -71,24 +84,10 @@ export default function ActionBar({
                 onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    onComment?.();
-                }}
-                aria-label="Comment"
-                className="min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
-            >
-                <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
-                <span>{commentCount}</span>
-            </button>
-
-            <button
-                type="button"
-                onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
                     onToggleBookmark?.();
                 }}
                 aria-label="Bookmark"
-                className={`min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 transition ${
+                className={`min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 transition ${
                     bookmarked
                         ? 'text-indigo-600 dark:text-indigo-400'
                         : 'text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400'
@@ -106,10 +105,9 @@ export default function ActionBar({
                 type="button"
                 onClick={handleShare}
                 aria-label="Share"
-                className="min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
             >
                 <ShareLinearIcon className="w-4 h-4" />
-                {copied && <span className="text-[10px] text-emerald-600 dark:text-emerald-400">Copied</span>}
             </button>
         </div>
     );

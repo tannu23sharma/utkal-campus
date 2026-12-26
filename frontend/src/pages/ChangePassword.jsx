@@ -3,9 +3,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AltArrowLeftLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
 import { FloatingInput } from '../components/FloatingField';
+import { useToast } from '../context/ToastContext';
 
 export default function ChangePassword() {
     const navigate = useNavigate();
+    const toast = useToast();
     const [step, setStep] = useState(1); // 1 = Password entry, 2 = OTP confirmation
     const [email, setEmail] = useState('');
     const [hasPassword, setHasPassword] = useState(true);
@@ -16,12 +18,10 @@ export default function ChangePassword() {
     const [cooldown, setCooldown] = useState(0);
     const [sendingOtp, setSendingOtp] = useState(false);
     const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState('');
-    const [info, setInfo] = useState('');
 
     useEffect(() => {
         const prev = document.title;
-        document.title = 'Change Password — Account Settings';
+        document.title = 'Password';
         return () => {
             document.title = prev;
         };
@@ -51,7 +51,7 @@ export default function ChangePassword() {
         const payload = hasPassword ? { currentPassword } : {};
         const { data } = await api.post('/auth/security/password-otp', payload);
         setCooldown(30);
-        setInfo(data?.message || 'Verification code sent to your email.');
+        toast.success(data?.message || 'Verification code sent to your email.');
     };
 
     const passwordRules = [
@@ -75,18 +75,16 @@ export default function ChangePassword() {
     const handleStep1Submit = async (e) => {
         e.preventDefault();
         if (sendingOtp) return;
-        setError('');
-        setInfo('');
         if (hasPassword && !currentPassword) {
-            setError('Current password is required.');
+            toast.error('Current password is required.');
             return;
         }
         if (!allRulesMet) {
-            setError('Password does not meet all requirements.');
+            toast.error('Password does not meet all requirements.');
             return;
         }
         if (newPassword !== confirmPassword) {
-            setError('Passwords do not match.');
+            toast.error('Passwords do not match.');
             return;
         }
         setSendingOtp(true);
@@ -94,7 +92,7 @@ export default function ChangePassword() {
             await sendOtp();
             setStep(2);
         } catch (err) {
-            setError(err.response?.data?.error || 'Could not send verification code.');
+            toast.error(err.response?.data?.error || 'Could not send verification code.');
         } finally {
             setSendingOtp(false);
         }
@@ -103,12 +101,10 @@ export default function ChangePassword() {
     const handleResendOtp = async () => {
         if (sendingOtp || cooldown > 0) return;
         setSendingOtp(true);
-        setError('');
-        setInfo('');
         try {
             await sendOtp();
         } catch (err) {
-            setError(err.response?.data?.error || 'Could not resend verification code.');
+            toast.error(err.response?.data?.error || 'Could not resend verification code.');
         } finally {
             setSendingOtp(false);
         }
@@ -118,7 +114,6 @@ export default function ChangePassword() {
         e.preventDefault();
         if (submitting || otpCode.trim().length < 6) return;
         setSubmitting(true);
-        setError('');
         try {
             const { data: verifyData } = await api.post('/auth/security/password-otp/verify', {
                 code: otpCode.trim(),
@@ -129,7 +124,7 @@ export default function ChangePassword() {
             });
             navigate('/account/settings?passwordUpdated=1', { replace: true });
         } catch (err) {
-            setError(err.response?.data?.error || 'Invalid or expired verification code.');
+            toast.error(err.response?.data?.error || 'Invalid or expired verification code.');
             setSubmitting(false);
         }
     };
@@ -144,11 +139,7 @@ export default function ChangePassword() {
                     {step === 2 ? (
                         <button
                             type="button"
-                            onClick={() => {
-                                setError('');
-                                setInfo('');
-                                setStep(1);
-                            }}
+                            onClick={() => setStep(1)}
                             aria-label="Back to password entry"
                             className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition"
                         >
@@ -175,20 +166,8 @@ export default function ChangePassword() {
                     <div>
                         <h2 className="text-lg font-bold">Confirm with OTP</h2>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-all">
-                            {`Enter the 6-digit code sent to ${email || 'your verified email'}.`}
+                            {`Enter the 6-digit code sent to ${email || 'your email'}.`}
                         </p>
-                    </div>
-                )}
-
-                {error && (
-                    <div className="p-3 text-xs bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 rounded-xl">
-                        {error}
-                    </div>
-                )}
-
-                {info && (
-                    <div className="p-3 text-xs bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-xl">
-                        {info}
                     </div>
                 )}
 
@@ -229,7 +208,7 @@ export default function ChangePassword() {
                             onChange={(e) => setConfirmPassword(e.target.value)}
                         />
                         {showMismatch && (
-                            <p className="text-xs text-rose-600 dark:text-rose-400">
+                            <p className="text-xs text-amber-600 dark:text-amber-400">
                                 Passwords do not match.
                             </p>
                         )}

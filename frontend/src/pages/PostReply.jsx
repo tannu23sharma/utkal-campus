@@ -1,12 +1,19 @@
 import { useSmartBack } from '../utils/useSmartBack';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { CloseCircleLinearIcon, GalleryLinearIcon } from '@solar-icons/react';
+import { CloseCircleLinearIcon } from '@solar-icons/react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
+import { tiptapToMarkdown } from '../utils/tiptapMarkdown';
+import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
+import { readStorageJson } from '../utils/storage';
+import Avatar from '../components/Avatar';
+import FormattingToolbar from '../components/FormattingToolbar';
+import { useToast } from '../context/ToastContext';
+import { compressForUpload } from '../utils/compressUpload';
 
 const ALLOWED_MIME = [
     'image/jpeg',
@@ -16,67 +23,20 @@ const ALLOWED_MIME = [
     'video/webm',
 ];
 
-function serializeInline(nodes = []) {
-    return nodes
-        .map((node) => {
-            if (node.type === 'hardBreak') return '\n';
-            if (node.type !== 'text') return '';
-            let text = node.text || '';
-            const marks = node.marks || [];
-            for (const mark of marks) {
-                if (mark.type === 'code') text = `\`${text}\``;
-                else if (mark.type === 'bold') text = `**${text}**`;
-                else if (mark.type === 'italic') text = `*${text}*`;
-                else if (mark.type === 'strike') text = `~~${text}~~`;
-            }
-            return text;
-        })
-        .join('');
-}
-
-function tiptapToMarkdown(doc) {
-    if (!doc?.content) return '';
-    return doc.content
-        .map((node) => {
-            if (node.type === 'heading' && node.attrs?.level === 1) {
-                return `# ${serializeInline(node.content)}`;
-            }
-            if (node.type === 'paragraph') {
-                return serializeInline(node.content);
-            }
-            if (node.type === 'codeBlock') {
-                const code = (node.content || []).map((n) => n.text || '').join('');
-                return `\`\`\`\n${code}\n\`\`\``;
-            }
-            if (node.type === 'bulletList') {
-                return (node.content || [])
-                    .map((li) => `- ${serializeInline(li.content?.[0]?.content)}`)
-                    .join('\n');
-            }
-            if (node.type === 'orderedList') {
-                return (node.content || [])
-                    .map((li, idx) => `${idx + 1}. ${serializeInline(li.content?.[0]?.content)}`)
-                    .join('\n');
-            }
-            return '';
-        })
-        .join('\n')
-        .trim();
-}
-
 export default function PostReply() {
     const { postId } = useParams();
     const navigate = useNavigate();
-    const goBack = useSmartBack(postId ? `/posts/${postId}` : '/#posts');
+    const toast = useToast();
+    const goBack = useSmartBack(postId ? `/posts/${postId}` : '/posts');
     const location = useLocation();
-    const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+    const currentUser = readStorageJson('user', {});
     const fileInputRef = useRef(null);
 
     const [post, setPost] = useState(location.state?.post || null);
     const [hasText, setHasText] = useState(false);
     const [attachments, setAttachments] = useState([]);
     const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState('');
+
     const [viewport, setViewport] = useState(() => ({
         height: typeof window !== 'undefined' && window.visualViewport ? window.visualViewport.height : null,
         offsetTop: typeof window !== 'undefined' && window.visualViewport ? window.visualViewport.offsetTop : 0,
@@ -87,6 +47,9 @@ export default function PostReply() {
             StarterKit.configure({
                 heading: false,
                 blockquote: false,
+                strike: false,
+                code: false,
+                codeBlock: false,
                 horizontalRule: false,
             }),
             Placeholder.configure({
@@ -148,7 +111,6 @@ export default function PostReply() {
     }, [navigate]);
 
     const handleFileSelect = (e) => {
-        setError('');
         const files = Array.from(e.target.files || []);
         e.target.value = '';
         if (!files.length) return;
@@ -156,13 +118,13 @@ export default function PostReply() {
         const valid = [];
         for (const file of files) {
             if (!ALLOWED_MIME.includes(file.type)) {
-                setError(`Unsupported file type: ${file.name}`);
+                toast.error(`Unsupported file type: ${file.name}`);
                 return;
             }
             const isVideo = file.type.startsWith('video/');
             const maxBytes = isVideo ? 25 * 1024 * 1024 : 10 * 1024 * 1024;
             if (file.size > maxBytes) {
-                setError(
+                toast.error(
                     `${file.name} exceeds the ${isVideo ? '25MB' : '10MB'} limit.`
                 );
                 return;
@@ -191,12 +153,14 @@ export default function PostReply() {
         if (e) e.preventDefault();
         if (!canSubmit || !editor) return;
         setSubmitting(true);
-        setError('');
         try {
             let uploadedMedia = [];
             if (attachments.length > 0) {
+                const preparedFiles = await Promise.all(
+                    attachments.map((a) => compressForUpload(a.file))
+                );
                 const formData = new FormData();
-                attachments.forEach((a) => formData.append('files', a.file));
+                preparedFiles.forEach((f) => formData.append('files', f));
                 const { data } = await api.post(
                     `/posts/${postId}/comments/media`,
                     formData,
@@ -211,6 +175,7 @@ export default function PostReply() {
                 media: uploadedMedia,
             });
 
+            toast.success('Reply posted.');
             navigate(`/posts/${postId}`, {
                 replace: true,
                 state: {
@@ -220,7 +185,7 @@ export default function PostReply() {
                 },
             });
         } catch (err) {
-            setError(
+            toast.error(
                 err.response?.data?.error ||
                     err.response?.data?.message ||
                     'Failed to post reply. Please try again.'
@@ -230,13 +195,6 @@ export default function PostReply() {
     };
 
     handleSubmitRef.current = handleSubmit;
-
-    const toolBtn = (active) =>
-        `min-w-[40px] h-10 shrink-0 flex items-center justify-center rounded-lg transition text-xs font-semibold ${
-            active
-                ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
-                : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-indigo-400 dark:hover:bg-slate-800/80'
-        }`;
 
     return (
         <div
@@ -268,19 +226,14 @@ export default function PostReply() {
             </header>
 
             <main className="flex-1 overflow-y-auto max-w-2xl w-full mx-auto px-4 py-4 flex flex-col">
-                {error && (
-                    <div className="mb-4 p-3 text-xs bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 rounded-lg border border-red-200 dark:border-red-900">
-                        {error}
-                    </div>
-                )}
-
-                {/* Parent Post + Vertical Thread Line */}
                 {post && (
                     <div className="flex gap-3">
                         <div className="flex flex-col items-center">
-                            <div className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-sm font-semibold shrink-0">
-                                {(post.authorName || 'U').charAt(0).toUpperCase()}
-                            </div>
+                            <Avatar
+                                src={post.authorAvatarUrl}
+                                name={post.authorName}
+                                sizeClass="w-9 h-9 text-sm font-semibold"
+                            />
                             <div className="w-0.5 flex-1 my-1.5 bg-slate-200 dark:bg-slate-800 min-h-6" />
                         </div>
                         <div className="pb-4 flex-1 min-w-0">
@@ -295,22 +248,23 @@ export default function PostReply() {
                             {post.title && (
                                 <p className="text-sm font-medium mt-0.5">{post.title}</p>
                             )}
-                            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 whitespace-pre-wrap">
-                                {post.content}
-                            </p>
+                            {renderSafeMarkdown(
+                                post.content,
+                                'text-slate-600 dark:text-slate-300 mt-1'
+                            )}
                         </div>
                     </div>
                 )}
 
-                {/* Open, Borderless Live Rich Text Editor */}
                 <div className="flex-1 flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center text-sm font-semibold shrink-0 mt-0.5">
-                        {(currentUser?.fullName || 'U').charAt(0).toUpperCase()}
-                    </div>
+                    <Avatar
+                        src={currentUser?.profilePictureUrl}
+                        name={currentUser?.fullName}
+                        sizeClass="w-9 h-9 text-sm font-semibold mt-0.5"
+                    />
                     <div className="flex-1 min-w-0 space-y-3">
                         <EditorContent editor={editor} />
 
-                        {/* Inline Media Previews */}
                         {attachments.length > 0 && (
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                                 {attachments.map((item) => (
@@ -347,99 +301,20 @@ export default function PostReply() {
                 </div>
             </main>
 
-            {/* Minimal 9-Item Formatting & Media Toolbar */}
-            <div className="shrink-0 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] px-4">
-                <div className="max-w-2xl mx-auto flex items-center gap-1 overflow-x-auto no-scrollbar">
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleBold().run()}
-                        title="Bold"
-                        aria-label="Bold"
-                        className={`${toolBtn(editor?.isActive('bold'))} font-bold`}
-                    >
-                        B
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleItalic().run()}
-                        title="Italic"
-                        aria-label="Italic"
-                        className={`${toolBtn(editor?.isActive('italic'))} italic font-serif`}
-                    >
-                        I
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleStrike().run()}
-                        title="Strikethrough"
-                        aria-label="Strikethrough"
-                        className={`${toolBtn(editor?.isActive('strike'))} line-through`}
-                    >
-                        S
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleCode().run()}
-                        title="Inline Code"
-                        aria-label="Inline Code"
-                        className={`${toolBtn(editor?.isActive('code'))} font-mono`}
-                    >
-                        {'<>'}
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
-                        title="Code Block"
-                        aria-label="Code Block"
-                        className={`${toolBtn(editor?.isActive('codeBlock'))} font-mono text-[11px]`}
-                    >
-                        {'{ }'}
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleBulletList().run()}
-                        title="Bullet List"
-                        aria-label="Bullet List"
-                        className={toolBtn(editor?.isActive('bulletList'))}
-                    >
-                        •≡
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-                        title="Numbered List"
-                        aria-label="Numbered List"
-                        className={toolBtn(editor?.isActive('orderedList'))}
-                    >
-                        1.
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => fileInputRef.current?.click()}
-                        title="Add Image or Video"
-                        aria-label="Add Image or Video"
-                        className={toolBtn(false)}
-                    >
-                        <GalleryLinearIcon className="w-4 h-4" />
-                    </button>
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
-                        onChange={handleFileSelect}
-                        className="hidden"
-                    />
-                </div>
-            </div>
+            <FormattingToolbar
+                editor={editor}
+                onMediaClick={() => fileInputRef.current?.click()}
+                mediaLabel="Add Image or Video"
+                charCount={editor ? editor.getText().trim().length : 0}
+            />
+            <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                onChange={handleFileSelect}
+                className="hidden"
+            />
         </div>
     );
 }

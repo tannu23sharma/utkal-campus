@@ -11,7 +11,9 @@ import java.time.LocalDateTime;
     name = "posts",
     indexes = {
         @Index(name = "idx_posts_visibility_category", columnList = "visibility, category"),
-        @Index(name = "idx_posts_created_at", columnList = "created_at")
+        @Index(name = "idx_posts_created_at", columnList = "created_at"),
+        @Index(name = "idx_posts_thread_id", columnList = "thread_id"),
+        @Index(name = "idx_posts_author_created", columnList = "author_id, created_at")
     }
 )
 @Getter
@@ -41,14 +43,6 @@ public class Post {
     @Column(nullable = false, columnDefinition = "Text")
     private String content;
 
-    private String announcementType;
-
-    @Column(nullable = false, columnDefinition = "boolean default false")
-    private boolean pinned;
-
-    @Column(nullable = false, columnDefinition = "boolean default false")
-    private boolean hidden;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PostCategory category;
@@ -58,6 +52,11 @@ public class Post {
     private PostVisibility visibility;
 
     private String department;
+
+    private String issuedBy;
+
+    @Enumerated(EnumType.STRING)
+    private AnnouncementTag announcementTag;
 
     @Column(nullable = false)
     private boolean anonymous;
@@ -73,4 +72,13 @@ public class Post {
     private LocalDateTime createdAt;
 
     private String imageUrl;
+
+    @Column(name = "thread_id", length = 24)
+    private String threadId;
+
+    @Column(name = "parent_post_id")
+    private Long parentPostId;
+
+    @Column(name = "thread_position")
+    private Integer threadPosition;
 }

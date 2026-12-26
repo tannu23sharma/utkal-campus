@@ -3,45 +3,73 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AltArrowDownLinearIcon, AltArrowLeftLinearIcon, AltArrowUpLinearIcon, ArrowUpLinearIcon, BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MenuDotsLinearIcon, ShareLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
-import { formatRelativeTime } from '../utils/formatTime';
+import { formatExactDateTime, formatRelativeTime } from '../utils/formatTime';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
+import { extractUrlsAndTrim } from '../utils/extractFirstUrl';
 import ConfirmModal from '../components/ConfirmModal';
 import UrlPreviewCard from '../components/UrlPreviewCard';
-import Attachment from '../components/Attachment';
-import { reportPost } from '../utils/reportPost';
-import { setBookmark } from '../utils/bookmarks';
+import Avatar from '../components/Avatar';
+import InlineAuthorRow from '../components/InlineAuthorRow';
+import { classifyNotice } from '../utils/classifyNotice';
+import { DEFAULT_OG, useOgMeta } from '../utils/ogMeta';
+import { useToast } from '../context/ToastContext';
+import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
+
 export default function PostDetail() {
-    const { postId } = useParams();
+    const { postId: paramPostId, id } = useParams();
+    const postId = paramPostId || id;
     const navigate = useNavigate();
+    const toast = useToast();
     const location = useLocation();
-    const [post, setPost] = useState(location.state?.post || null);
+    const initialPost = location.state?.post || location.state?.notice || null;
+    const [post, setPost] = useState(initialPost);
+    useOgMeta(
+        post && post.visibility === 'GLOBAL'
+            ? {
+                  title: post.title || 'Post',
+                  description: `Shared by ${post.authorName || 'Utkal Student'} on Utkal Campus.`,
+                  image: `/api/og/image/post/${encodeURIComponent(post.publicId || post.id)}.png`,
+                  type: 'article',
+                  tabTitle:
+                      post.category === 'ANNOUNCEMENT'
+                          ? 'Announcement'
+                          : post.category === 'LOST_AND_FOUND'
+                            ? 'Lost & Found'
+                            : 'Post',
+              }
+            : DEFAULT_OG
+    );
     const backFallback =
         location.pathname.startsWith('/announcements') || post?.category === 'ANNOUNCEMENT'
-            ? '/#announcements'
+            ? '/announcements'
             : post?.category === 'LOST_AND_FOUND'
-              ? '/#lost-found'
+              ? '/lost-found'
               : post?.category === 'RESOURCE'
-                ? '/#resources'
-                : '/#posts';
+                ? '/resources'
+                : '/posts';
     const goBack = useSmartBack(backFallback, { preferFallback: true });
-    const [loadingPost, setLoadingPost] = useState(!location.state?.post);
+    const [loadingPost, setLoadingPost] = useState(!initialPost);
+    const [threadPosts, setThreadPosts] = useState([]);
+    const [threadBookmarkedIds, setThreadBookmarkedIds] = useState(() => new Set());
     const [comments, setComments] = useState([]);
+
+    useEffect(() => {
+        const nextPost = location.state?.post || location.state?.notice || null;
+        setPost(nextPost);
+        setLoadingPost(!nextPost);
+        setLiked(Boolean(nextPost?.likedByMe ?? nextPost?.likedByCurrentUser));
+        setLikeCount(nextPost?.likeCount ?? 0);
+        setBookmarked(false);
+        setReplyTarget(null);
+        setReplyText('');
+        setMenuOpen(false);
+        setOpenCommentMenuId(null);
+    }, [postId]);
     const [loadingComments, setLoadingComments] = useState(true);
     const [error, setError] = useState('');
-    const [liked, setLiked] = useState(Boolean(location.state?.post?.likedByCurrentUser));
-    const [likeCount, setLikeCount] = useState(location.state?.post?.likeCount ?? 0);
-    const [bookmarked, setBookmarked] = useState(() =>
-        JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]').includes(Number(postId))
-    );
-
-    const toggleBookmark = () => {
-        const id = Number(postId);
-        const saved = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
-        const next = bookmarked ? saved.filter((x) => x !== id) : [...saved, id];
-        localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
-        setBookmark(id, !bookmarked);
-        setBookmarked(!bookmarked);
-    };
+    const [liked, setLiked] = useState(Boolean(initialPost?.likedByMe ?? initialPost?.likedByCurrentUser));
+    const [likeCount, setLikeCount] = useState(initialPost?.likeCount ?? 0);
+    const [bookmarked, setBookmarked] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [openCommentMenuId, setOpenCommentMenuId] = useState(null);
     const [pendingDeleteCommentId, setPendingDeleteCommentId] = useState(null);
@@ -139,9 +167,11 @@ export default function PostDetail() {
         setLoadingPost(true);
         try {
             const { data } = await api.get(`/posts/${postId}`);
-            setPost(data);
-            setLiked(Boolean(data.likedByCurrentUser));
-            setLikeCount(data.likeCount ?? 0);
+            if (data) {
+                setPost(data);
+                setLiked(Boolean(data.likedByMe ?? data.likedByCurrentUser));
+                setLikeCount(data.likeCount ?? 0);
+            }
         } catch {
             // handled by comments/empty state
         } finally {
@@ -166,6 +196,164 @@ export default function PostDetail() {
         fetchPost();
         fetchComments();
     }, [fetchPost, fetchComments]);
+
+    useEffect(() => {
+        if (!post || (!post.threadId && !(post.threadCount > 1))) {
+            setThreadPosts([]);
+            return;
+        }
+        let cancelled = false;
+        api.get(`/posts/${post.id}/thread`)
+            .then(({ data }) => {
+                if (!cancelled && Array.isArray(data)) {
+                    setThreadPosts(data);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [post?.id, post?.threadId, post?.threadCount]);
+
+    const toggleThreadSegmentLike = async (seg) => {
+        const nextLiked = !seg.likedByCurrentUser;
+        const nextCount = Math.max(0, (seg.likeCount || 0) + (nextLiked ? 1 : -1));
+        setThreadPosts((prev) =>
+            prev.map((p) =>
+                p.id === seg.id ? { ...p, likedByCurrentUser: nextLiked, likeCount: nextCount } : p
+            )
+        );
+        try {
+            const { data } = await api.post(`/posts/${seg.id}/like`);
+            setThreadPosts((prev) =>
+                prev.map((p) =>
+                    p.id === seg.id
+                        ? { ...p, likedByCurrentUser: data.liked, likeCount: data.likeCount }
+                        : p
+                )
+            );
+        } catch {
+            setThreadPosts((prev) =>
+                prev.map((p) =>
+                    p.id === seg.id
+                        ? { ...p, likedByCurrentUser: seg.likedByCurrentUser, likeCount: seg.likeCount }
+                        : p
+                )
+            );
+        }
+    };
+
+    const toggleThreadSegmentBookmark = (segId) => {
+        setThreadBookmarkedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(segId)) next.delete(segId);
+            else next.add(segId);
+            return next;
+        });
+    };
+
+    const renderThreadSegment = (seg, showConnector) => {
+        const isSegBookmarked = threadBookmarkedIds.has(seg.id);
+        return (
+            <div
+                key={seg.id}
+                onClick={() => navigate(getItemSharePath(seg), { state: { post: seg } })}
+                className="flex items-stretch gap-3 cursor-pointer"
+            >
+                <div className="flex flex-col items-center shrink-0">
+                    <Avatar
+                        src={seg.authorAvatarUrl}
+                        name={seg.authorName}
+                        sizeClass="w-10 h-10 text-sm font-semibold"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (seg.authorUsername) navigate(`/@${encodeURIComponent(seg.authorUsername)}`);
+                            else if (seg.authorId) navigate(`/profile/${seg.authorId}`);
+                        }}
+                    />
+                    {showConnector && (
+                        <div className="w-[2px] flex-1 rounded-full bg-neutral-200 dark:bg-neutral-700/80 my-1 min-h-[16px]" />
+                    )}
+                </div>
+                <div className={`min-w-0 flex-1 space-y-1.5 ${showConnector ? 'pb-3' : 'pb-1'}`}>
+                    <InlineAuthorRow
+                        name={seg.authorName}
+                        username={seg.authorUsername}
+                        authorId={seg.authorId}
+                        timeText={seg.createdAt ? formatRelativeTime(seg.createdAt) : ''}
+                        size="sm"
+                    />
+                    {renderSafeMarkdown(seg.content, 'text-slate-700 dark:text-slate-300')}
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="pt-0.5 flex items-center justify-between max-w-xs text-xs text-slate-500 dark:text-slate-400"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => navigate(`/posts/${seg.id}/reply`, { state: { post: seg } })}
+                            className="min-h-[32px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                        >
+                            <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
+                            <span>{seg.commentCount || 0}</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => toggleThreadSegmentLike(seg)}
+                            className={`min-h-[32px] px-1 flex items-center gap-1 transition ${
+                                seg.likedByCurrentUser
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'hover:text-rose-600 dark:hover:text-rose-400'
+                            }`}
+                        >
+                            {seg.likedByCurrentUser ? (
+                                <HeartBoldIcon className="w-4 h-4" />
+                            ) : (
+                                <HeartLinearIcon className="w-4 h-4" />
+                            )}
+                            <span>{seg.likeCount || 0}</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => toggleThreadSegmentBookmark(seg.id)}
+                            aria-label="Bookmark segment"
+                            className={`min-h-[32px] px-1 flex items-center gap-1 transition ${
+                                isSegBookmarked
+                                    ? 'text-indigo-600 dark:text-indigo-400'
+                                    : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+                            }`}
+                        >
+                            {isSegBookmarked ? (
+                                <BookmarkBoldIcon className="w-4 h-4" />
+                            ) : (
+                                <BookmarkLinearIcon className="w-4 h-4" />
+                            )}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                const url = getItemShareUrl(seg);
+                                if (navigator.share) {
+                                    try {
+                                        await navigator.share({ title: seg.title, text: seg.content, url });
+                                    } catch {
+                                        // User cancelled share
+                                    }
+                                } else if (navigator.clipboard) {
+                                    await navigator.clipboard.writeText(url);
+                                    toast.success('Link copied');
+                                }
+                            }}
+                            aria-label="Share segment"
+                            className="min-h-[32px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                        >
+                            <ShareLinearIcon className="w-4 h-4" />
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    };
 
     const handleToggleLike = async () => {
         if (!post) return;
@@ -263,7 +451,7 @@ export default function PostDetail() {
             setReplyTarget(null);
             fetchComments();
         } catch {
-            setError('Failed to post reply.');
+            toast.error('Failed to post reply.');
         } finally {
             setSubmittingReply(false);
         }
@@ -323,7 +511,7 @@ export default function PostDetail() {
             );
             setPendingDeleteCommentId(null);
         } catch {
-            setError('Failed to delete comment.');
+            toast.error('Failed to delete comment.');
             setPendingDeleteCommentId(null);
         } finally {
             setDeletingComment(false);
@@ -355,80 +543,92 @@ export default function PostDetail() {
                 </div>
             </header>
 
-            <main className="max-w-2xl mx-auto px-4 py-4 space-y-4">
+            <main className="max-w-2xl mx-auto px-4 py-3 space-y-3">
                 {loadingPost ? (
                     <div className="py-4 space-y-3 animate-pulse">
                         <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
                         <div className="h-4 w-full rounded bg-slate-200 dark:bg-slate-800" />
                         <div className="h-4 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
                     </div>
-                ) : post ? (
-                    <article className="pb-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+                ) : post ? (() => {
+                    const currentIdx = threadPosts.findIndex((p) => p.id === post.id);
+                    const ancestorSegments = currentIdx > 0 ? threadPosts.slice(0, currentIdx) : [];
+                    const nextSegments = currentIdx >= 0 ? threadPosts.slice(currentIdx + 1) : [];
+                    return (
+                    <>
+                    {ancestorSegments.length > 0 && (
+                        <div className="flex flex-col">
+                            {ancestorSegments.map((seg) => renderThreadSegment(seg, true))}
+                        </div>
+                    )}
+                    <article className={`pb-2.5 space-y-2.5 ${nextSegments.length > 0 ? 'border-b border-slate-200/60 dark:border-slate-800/60' : 'border-b border-slate-200 dark:border-slate-800'}`}>
+                        {/* Top Author Header: Avatar left + Display Name / @username stacked + Kebab right */}
                         <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                <button
-                                    type="button"
+                            <div className="flex items-center gap-3 min-w-0">
+                                <Avatar
+                                    src={post.authorAvatarUrl}
+                                    name={post.authorName}
+                                    sizeClass="w-10 h-10 text-sm font-semibold"
                                     onClick={() => {
                                         if (post.authorUsername) navigate(`/@${encodeURIComponent(post.authorUsername)}`);
                                         else if (post.authorId) navigate(`/profile/${post.authorId}`);
                                     }}
-                                    className="w-9 h-9 rounded-full overflow-hidden bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-sm font-semibold shrink-0 hover:opacity-85 transition"
-                                >
-                                    {post.authorAvatarUrl ? (
-                                        <img
-                                            src={post.authorAvatarUrl}
-                                            alt={post.authorName || 'User'}
-                                            className="w-full h-full object-cover"
-                                        />
-                                    ) : (
-                                        (post.authorName || 'U').charAt(0).toUpperCase()
-                                    )}
-                                </button>
-                                <div className="flex items-center gap-1.5 min-w-0 text-sm">
-                                    {post.category === 'ANNOUNCEMENT' && post.issuedBy?.trim() ? (
-                                        <span className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                                            Issued by <span className="font-semibold text-slate-900 dark:text-slate-100">{post.issuedBy.trim()}</span>
-                                        </span>
-                                    ) : (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                if (post.authorUsername) navigate(`/@${encodeURIComponent(post.authorUsername)}`);
-                                                else if (post.authorId) navigate(`/profile/${post.authorId}`);
-                                            }}
-                                            className="font-semibold text-slate-900 dark:text-slate-100 truncate hover:underline text-left"
-                                        >
-                                            {post.authorName}
-                                        </button>
-                                    )}
-                                    <span className="text-slate-400 shrink-0">·</span>
-                                    <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
-                                        {post.createdAt ? formatRelativeTime(post.createdAt) : ''}
-                                    </span>
+                                />
+                                <div className="min-w-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (post.authorUsername) navigate(`/@${encodeURIComponent(post.authorUsername)}`);
+                                            else if (post.authorId) navigate(`/profile/${post.authorId}`);
+                                        }}
+                                        className="block max-w-full font-semibold text-[15px] leading-tight text-slate-900 dark:text-slate-100 truncate hover:underline text-left"
+                                    >
+                                        {post.authorName || 'Utkal Student'}
+                                    </button>
+                                    {(() => {
+                                        const cleanHandle = post.authorUsername
+                                            ? post.authorUsername.replace(/[^a-zA-Z0-9_.-]/g, '')
+                                            : (post.authorName || 'utkalstudent').toLowerCase().replace(/[^a-z0-9]/g, '');
+                                        if (!cleanHandle) return null;
+                                        return post.authorUsername ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => navigate(`/@${encodeURIComponent(post.authorUsername)}`)}
+                                                className="block max-w-full text-[13px] leading-tight text-slate-500 dark:text-slate-400 truncate hover:underline text-left mt-0.5"
+                                            >
+                                                @{cleanHandle}
+                                            </button>
+                                        ) : (
+                                            <span className="block max-w-full text-[13px] leading-tight text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                                @{cleanHandle}
+                                            </span>
+                                        );
+                                    })()}
                                 </div>
                             </div>
 
-                            <div className="relative">
+                            <div className="relative shrink-0">
                                 <button
                                     type="button"
                                     onClick={() => setMenuOpen((o) => !o)}
                                     aria-label="Post options"
-                                    className="p-2 -mr-2 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition"
+                                    className="w-8 h-8 -mr-1.5 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition shrink-0"
                                 >
                                     <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
                                 </button>
                                 {menuOpen && (
                                     <div className="absolute right-0 mt-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                                        {post.isAuthor ? (
+                                        {post.author ? (
                                             <button
                                                 type="button"
                                                 onClick={async () => {
                                                     setMenuOpen(false);
                                                     try {
                                                         await api.delete(`/posts/${post.id}`);
+                                                        toast.success('Post deleted.');
                                                         goBack();
                                                     } catch {
-                                                        setError('Failed to delete post.');
+                                                        toast.error('Failed to delete post.');
                                                     }
                                                 }}
                                                 className="w-full text-left px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -443,6 +643,7 @@ export default function PostDetail() {
                                                         setMenuOpen(false);
                                                         if (navigator.clipboard) {
                                                             await navigator.clipboard.writeText(window.location.href);
+                                                            toast.success('Link copied');
                                                         }
                                                     }}
                                                     className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -453,7 +654,7 @@ export default function PostDetail() {
                                                     type="button"
                                                     onClick={() => {
                                                         setMenuOpen(false);
-                                                        reportPost(post.id);
+                                                        toast.info('Post reported. Thank you for helping keep Utkal Campus safe.');
                                                     }}
                                                     className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                                                 >
@@ -465,13 +666,72 @@ export default function PostDetail() {
                                 )}
                             </div>
                         </div>
-                        {post.title && <h2 className="text-base font-semibold">{post.title}</h2>}
-                        <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-                            {renderSafeMarkdown(post.content)}
-                        </p>
-                        <UrlPreviewCard text={post.content} />
-                        <Attachment url={post.imageUrl}/>
-                        <div className="pt-2 flex items-center justify-between text-xs">
+
+                        {/* Full-width Post Content Below Header */}
+                        {post.category === 'ANNOUNCEMENT' && (() => {
+                            const annMeta = post.meta || classifyNotice(post);
+                            return (
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                    <span className="uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold">
+                                        {annMeta.category}
+                                    </span>
+                                    {annMeta.scope && (
+                                        <>
+                                            <span>·</span>
+                                            <span>{annMeta.scope}</span>
+                                        </>
+                                    )}
+                                    {annMeta.isPinned && (
+                                        <>
+                                            <span>·</span>
+                                            <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                                                Pinned
+                                            </span>
+                                        </>
+                                    )}
+                                </div>
+                            );
+                        })()}
+                        {post.title && <h2 className="text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">{post.title}</h2>}
+                        {(() => {
+                            const { displayText, previewUrl } = extractUrlsAndTrim(post.content);
+                            return (
+                                <>
+                                    {displayText && renderSafeMarkdown(displayText, 'text-slate-700 dark:text-slate-300')}
+                                    {post.imageUrl && (
+                                        <img
+                                            src={post.imageUrl.replace(/^https?:\/\/localhost:8080/, '')}
+                                            alt={post.title || 'Post attachment'}
+                                            className="rounded-xl max-h-96 w-auto max-w-full object-cover"
+                                        />
+                                    )}
+                                    <UrlPreviewCard text={post.content} url={previewUrl} />
+                                </>
+                            );
+                        })()}
+                        {post.category === 'ANNOUNCEMENT' && (post.meta?.issuedBy || post.issuedBy)?.trim() && (
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Issued by{' '}
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                    {(post.meta?.issuedBy || post.issuedBy).trim()}
+                                </span>
+                            </div>
+                        )}
+                        {post.createdAt && (
+                            <time dateTime={post.createdAt} className="block text-xs text-slate-500 dark:text-slate-400">
+                                {formatExactDateTime(post.createdAt)}
+                            </time>
+                        )}
+                        <div className="pt-1 flex items-center justify-between text-xs">
+                            <button
+                                type="button"
+                                onClick={() => navigate(`/posts/${post.id}/reply`, { state: { post } })}
+                                className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                            >
+                                <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
+                                <span>{post.commentCount ?? comments.length}</span>
+                            </button>
+
                             <button
                                 type="button"
                                 onClick={handleToggleLike}
@@ -491,16 +751,7 @@ export default function PostDetail() {
 
                             <button
                                 type="button"
-                                onClick={() => navigate(`/posts/${post.id}/reply`, { state: { post } })}
-                                className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
-                            >
-                                <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
-                                <span>{post.commentCount ?? comments.length}</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={toggleBookmark}
+                                onClick={() => setBookmarked((b) => !b)}
                                 aria-label="Bookmark"
                                 className={`font-medium flex items-center gap-1.5 transition ${
                                     bookmarked
@@ -519,15 +770,15 @@ export default function PostDetail() {
                             <button
                                 type="button"
                                 onClick={async () => {
-                                    const url = window.location.href;
+                                    const url = getItemShareUrl(post);
                                     if (navigator.share) {
                                         try {
                                             await navigator.share({ title: post.title, text: post.content, url });
                                         } catch {
-                                            // User cancelled share
                                         }
                                     } else if (navigator.clipboard) {
                                         await navigator.clipboard.writeText(url);
+                                        toast.success('Link copied');
                                     }
                                 }}
                                 aria-label="Share"
@@ -537,9 +788,18 @@ export default function PostDetail() {
                             </button>
                         </div>
                     </article>
-                ) : null}
+                    {nextSegments.length > 0 && (
+                        <div className="pt-2.5 pb-2 border-b border-slate-200 dark:border-slate-800 flex flex-col">
+                            {nextSegments.map((seg, idx) =>
+                                renderThreadSegment(seg, idx < nextSegments.length - 1)
+                            )}
+                        </div>
+                    )}
+                    </>
+                    );
+                })() : null}
 
-                {/* Comments List */}
+                {/* Comments List (for the currently focused segment) */}
                 {loadingComments ? (
                     <div className="space-y-3 pt-1">
                         {[0, 1].map((i) => (
@@ -550,7 +810,7 @@ export default function PostDetail() {
                         ))}
                     </div>
                 ) : error ? (
-                    <div className="py-3 flex items-center justify-between text-xs text-rose-600 dark:text-rose-400">
+                    <div className="py-3 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
                         <span>{error}</span>
                         <button
                             type="button"
@@ -562,46 +822,33 @@ export default function PostDetail() {
                     </div>
                 ) : comments.length > 0 ? (
                     <div className="space-y-1">
+                        {threadPosts.length > 1 && (
+                            <div className="pb-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+                                Replies to this post
+                            </div>
+                        )}
                         {comments.map((c) => (
-                            <div key={c.id} className="py-2.5 space-y-1">
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                if (c.authorUsername) navigate(`/@${encodeURIComponent(c.authorUsername)}`);
-                                                else if (c.authorId) navigate(`/profile/${c.authorId}`);
-                                            }}
-                                            className="w-7 h-7 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center text-xs font-semibold hover:opacity-85 transition shrink-0"
-                                        >
-                                            {c.authorAvatarUrl ? (
-                                                <img
-                                                    src={c.authorAvatarUrl}
-                                                    alt={c.authorName || 'User'}
-                                                    className="w-full h-full object-cover"
-                                                />
-                                            ) : (
-                                                (c.authorName || 'U').charAt(0).toUpperCase()
-                                            )}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                if (c.authorUsername) navigate(`/@${encodeURIComponent(c.authorUsername)}`);
-                                                else if (c.authorId) navigate(`/profile/${c.authorId}`);
-                                            }}
-                                            className="text-xs font-semibold hover:underline"
-                                        >
-                                            {c.authorName}
-                                        </button>
-                                        <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                                            {c.createdAt ? formatRelativeTime(c.createdAt) : ''}
-                                        </span>
-                                    </div>
+                            <div key={c.id} className="py-2 flex items-start gap-3">
+                                <Avatar
+                                    src={c.authorAvatarUrl}
+                                    name={c.authorName}
+                                    sizeClass="w-7 h-7 text-xs font-semibold"
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        if (c.authorUsername) navigate(`/@${encodeURIComponent(c.authorUsername)}`);
+                                        else if (c.authorId) navigate(`/profile/${c.authorId}`);
+                                    }}
+                                />
+                                <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-start justify-between gap-2 min-w-0">
+                                    <InlineAuthorRow
+                                        name={c.authorName}
+                                        username={c.authorUsername}
+                                        authorId={c.authorId}
+                                        timeText={c.createdAt ? formatRelativeTime(c.createdAt) : ''}
+                                        size="xs"
+                                    />
                                     <div
                                         className="relative shrink-0"
                                         onClick={(e) => e.stopPropagation()}
@@ -614,7 +861,7 @@ export default function PostDetail() {
                                                 setOpenCommentMenuId((id) => (id === c.id ? null : c.id));
                                             }}
                                             aria-label="Comment options"
-                                            className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                                            className="w-6 h-5 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
                                         >
                                             <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
                                         </button>
@@ -627,6 +874,7 @@ export default function PostDetail() {
                                                             setOpenCommentMenuId(null);
                                                             if (navigator.clipboard) {
                                                                 await navigator.clipboard.writeText(c.content);
+                                                                toast.success('Copied to clipboard');
                                                             }
                                                         }}
                                                         className="w-full text-left px-3.5 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -650,7 +898,7 @@ export default function PostDetail() {
                                         )}
                                     </div>
                                 </div>
-                                <div className="text-sm text-slate-700 dark:text-slate-300 pl-9 space-y-2">
+                                <div className="text-sm text-slate-700 dark:text-slate-300 space-y-2">
                                     {c.replyToName && (
                                         <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mr-1.5">
                                             @{c.replyToName}
@@ -791,52 +1039,44 @@ export default function PostDetail() {
                                         !isThreadExpanded(c) ? (
                                             <button
                                                 type="button"
+                                                aria-expanded={false}
+                                                aria-controls={`replies-${c.id}`}
                                                 onClick={(e) => {
                                                     e.preventDefault();
                                                     e.stopPropagation();
                                                     toggleThread(c);
                                                 }}
-                                                className="mt-1.5 pl-4 border-l border-slate-200 dark:border-slate-800 flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                                                className="mt-1 inline-flex items-center gap-1.5 py-1.5 text-[13px] font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline transition-colors"
                                             >
-                                                <AltArrowDownLinearIcon className="w-3.5 h-3.5" />
+                                                <AltArrowDownLinearIcon className="w-3.5 h-3.5 shrink-0" />
                                                 <span>
                                                     Show {c.replies.length} {c.replies.length === 1 ? 'reply' : 'replies'}
                                                 </span>
                                             </button>
                                         ) : (
-                                            <div className="mt-2 pl-4 border-l border-slate-200 dark:border-slate-800 space-y-3">
+                                            <div id={`replies-${c.id}`} className="mt-1.5 pl-3 space-y-2.5">
                                                 {c.replies.map((r) => (
-                                                <div key={r.id} id={`comment-${r.id}`} className="pt-2 space-y-1">
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <div className="flex items-center gap-2 min-w-0">
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.preventDefault();
-                                                                    e.stopPropagation();
-                                                                    if (r.authorId) navigate(`/profile/${r.authorId}`);
-                                                                }}
-                                                                className="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center text-[11px] font-semibold shrink-0"
-                                                            >
-                                                                {(r.authorName || 'U').charAt(0).toUpperCase()}
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.preventDefault();
-                                                                    e.stopPropagation();
-                                                                    if (r.authorId) navigate(`/profile/${r.authorId}`);
-                                                                }}
-                                                                className="text-xs font-semibold truncate hover:underline"
-                                                            >
-                                                                {r.authorName}
-                                                            </button>
-                                                            <span className="text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
-                                                                {r.createdAt ? formatRelativeTime(r.createdAt) : ''}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                    <div className="text-sm text-slate-700 dark:text-slate-300 pl-8 space-y-1">
+                                                <div key={r.id} id={`comment-${r.id}`} className="pt-2 flex items-start gap-2.5">
+                                                    <Avatar
+                                                        src={r.authorAvatarUrl}
+                                                        name={r.authorName}
+                                                        sizeClass="w-6 h-6 text-[11px] font-semibold"
+                                                        onClick={(e) => {
+                                                            e.preventDefault();
+                                                            e.stopPropagation();
+                                                            if (r.authorUsername) navigate(`/@${encodeURIComponent(r.authorUsername)}`);
+                                                            else if (r.authorId) navigate(`/profile/${r.authorId}`);
+                                                        }}
+                                                    />
+                                                    <div className="min-w-0 flex-1 space-y-1">
+                                                    <InlineAuthorRow
+                                                        name={r.authorName}
+                                                        username={r.authorUsername}
+                                                        authorId={r.authorId}
+                                                        timeText={r.createdAt ? formatRelativeTime(r.createdAt) : ''}
+                                                        size="xs"
+                                                    />
+                                                    <div className="text-sm text-slate-700 dark:text-slate-300 space-y-1">
                                                         {r.replyToName && (
                                                             <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mr-1.5">
                                                                 @{r.replyToName}
@@ -904,23 +1144,27 @@ export default function PostDetail() {
                                                         </div>
                                                         {replyTarget?.commentId === r.id && renderReplyForm(r.authorName)}
                                                     </div>
+                                                    </div>
                                                 </div>
                                             ))}
                                             <button
                                                 type="button"
+                                                aria-expanded={true}
+                                                aria-controls={`replies-${c.id}`}
                                                 onClick={(e) => {
                                                     e.preventDefault();
                                                     e.stopPropagation();
                                                     toggleThread(c);
                                                 }}
-                                                className="flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                                                className="inline-flex items-center gap-1.5 py-1.5 text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:underline transition-colors"
                                             >
-                                                <AltArrowUpLinearIcon className="w-3.5 h-3.5" />
+                                                <AltArrowUpLinearIcon className="w-3.5 h-3.5 shrink-0" />
                                                 <span>Hide replies</span>
                                             </button>
                                         </div>
                                         )
                                     )}
+                                </div>
                                 </div>
                             </div>
                         ))}

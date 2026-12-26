@@ -5,6 +5,7 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "academic_resources")
@@ -19,6 +20,9 @@ public class AcademicResource {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(unique = true)
+    private String publicId;
+
     @Column(nullable = false)
     private String title;
 
@@ -26,8 +30,12 @@ public class AcademicResource {
     @Column(nullable = false)
     private ResourceType type;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "course_id", nullable = false)
+    private Course course;
+
     @Column(nullable = false)
-    private String department;
+    private String courseShortSlug;
 
     @Column(nullable = false)
     private Integer semester;
@@ -35,10 +43,20 @@ public class AcademicResource {
     @Column(nullable = false)
     private String subjectName;
 
+    @Column(nullable = false)
+    private String subjectSlug;
+
     private String academicYear;
 
     @Column(nullable = false)
+    private String yearSlug;
+
+    @Column(nullable = false)
     private String fileUrl;
+
+    private String previewImageUrl;
+
+    private Integer pageCount;
 
     @Column(nullable = false)
     private String originalFileName;
@@ -49,4 +67,11 @@ public class AcademicResource {
 
     @CreationTimestamp
     private LocalDateTime createdAt;
+
+    @PrePersist
+    public void ensurePublicId() {
+        if (this.publicId == null || this.publicId.isBlank()) {
+            this.publicId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        }
+    }
 }

@@ -31,40 +31,19 @@ public class User {
     @Column(nullable = true)
     private String password;
 
-    private String department;
-    private String course;
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "department_id")
+    private Department departmentEntity;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "course_id")
+    private Course courseEntity;
+
     private Integer startingYear;
     private Integer passingOutYear;
 
     @Column(length = 160)
     private String bio;
-
-    @Builder.Default
-    @org.hibernate.annotations.ColumnDefault("'ALL'")
-    @Column(nullable = false, length = 20)
-    private String profileVisibility = "ALL";
-
-    @Builder.Default
-    @org.hibernate.annotations.ColumnDefault("'GLOBAL'")
-    @Column(nullable = false, length = 20)
-    private String defaultPostVisibility = "GLOBAL";
-
-    @Builder.Default @Column(nullable = false, columnDefinition = "boolean default true")
-    private boolean showPhoto = true;
-
-    @Builder.Default @Column(nullable = false, columnDefinition = "boolean default true")
-    private boolean emailNotifs = true;
-
-    public String publicPhoto() {
-        return showPhoto ? profilePictureUrl : null;
-    }
-
-    @Builder.Default
-    @Column(nullable = false, columnDefinition = "boolean default false")
-    private boolean banned = false;
-
-    @Column(length = 1000)
-    private String appeal;
 
     @Column(columnDefinition = "TEXT")
     private String profilePictureUrl;
@@ -95,6 +74,22 @@ public class User {
 
     @Column(unique = true)
     private String campusId;
+
+    public String getDepartment() {
+        return departmentEntity != null ? departmentEntity.getName() : null;
+    }
+
+    public Long getDepartmentId() {
+        return departmentEntity != null ? departmentEntity.getId() : null;
+    }
+
+    public String getCourse() {
+        return courseEntity != null ? courseEntity.getName() : null;
+    }
+
+    public Long getCourseId() {
+        return courseEntity != null ? courseEntity.getId() : null;
+    }
 
     @PrePersist
     public void generateCampusId(){

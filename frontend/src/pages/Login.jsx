@@ -1,25 +1,32 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { FloatingInput } from '../components/FloatingField';
 import OAuthButtons from '../components/OAuthButtons';
 import { useAuthKeyboardFocus } from '../utils/useAuthKeyboardFocus';
 import { setAuthSession } from '../utils/authSession';
+import { useToast } from '../context/ToastContext';
+
 export default function Login() {
     const navigate = useNavigate();
-    const [error, setError] = useState('');
+    const toast = useToast();
     const [unverifiedEmail, setUnverifiedEmail] = useState('');
-    const [resendMessage, setResendMessage] = useState('');
     const [resending, setResending] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const { hideBelowButton, inputFocusProps, submitButtonProps } = useAuthKeyboardFocus();
 
+    useEffect(() => {
+        const prev = document.title;
+        document.title = 'Log in';
+        return () => {
+            document.title = prev;
+        };
+    }, []);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setError('');
         setUnverifiedEmail('');
-        setResendMessage('');
         try {
             const { data } = await api.post('/auth/login', { email, password });
             setAuthSession(data);
@@ -28,19 +35,18 @@ export default function Login() {
             if (err.response?.status === 403 && err.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
                 setUnverifiedEmail(err.response.data.email || email.trim().toLowerCase());
             }
-            setError(err.response?.data?.error || 'Invalid email or password');
+            toast.error(err.response?.data?.message || "Couldn't sign you in. Please try again.");
         }
     };
 
     const handleResendConfirmation = async () => {
         if (!unverifiedEmail || resending) return;
         setResending(true);
-        setResendMessage('');
         try {
             const { data } = await api.post('/auth/resend-confirmation', { email: unverifiedEmail });
-            setResendMessage(data?.message || 'Confirmation email sent.');
+            toast.success(data?.message || 'Confirmation email sent.');
         } catch (err) {
-            setResendMessage(err.response?.data?.error || 'Could not resend confirmation email.');
+            toast.error(err.response?.data?.error || 'Could not resend confirmation email.');
         } finally {
             setResending(false);
         }
@@ -61,29 +67,6 @@ export default function Login() {
                     </p>
                 </div>
 
-                {error && (
-                    <div className="mt-3 p-2.5 text-xs sm:text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg space-y-1.5">
-                        <p>{error}</p>
-                        {unverifiedEmail && (
-                            <div className="pt-1">
-                                <button
-                                    type="button"
-                                    onClick={handleResendConfirmation}
-                                    disabled={resending}
-                                    className="text-xs font-semibold underline hover:opacity-80 disabled:opacity-50"
-                                >
-                                    {resending ? 'Sending confirmation...' : 'Resend confirmation email'}
-                                </button>
-                                {resendMessage && (
-                                    <p className="mt-1 text-xs text-indigo-700 dark:text-indigo-300">
-                                        {resendMessage}
-                                    </p>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                )}
-                {/* Email & Password Form */}
                 <form onSubmit={handleSubmit} className="mt-4 space-y-3">
                     <FloatingInput
                         id="login-email"
@@ -115,11 +98,23 @@ export default function Login() {
                         Log In
                     </button>
                 </form>
+                {unverifiedEmail && (
+                    <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+                        Still need to confirm your email?{' '}
+                        <button
+                            type="button"
+                            onClick={handleResendConfirmation}
+                            disabled={resending}
+                            className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+                        >
+                            {resending ? 'Sending...' : 'Resend confirmation email'}
+                        </button>
+                    </p>
+                )}
                 {!hideBelowButton && (
                     <>
-                        {/* OAuth Sign-In Option */}
-                        <div className="mt-3 flex flex-col items-center">
-                            <div className="w-full flex items-center gap-3 my-2.5 text-xs text-slate-400">
+                        <div className="mt-2 flex flex-col items-center">
+                            <div className="w-full flex items-center gap-3 my-1.5 text-xs text-slate-400">
                                 <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
                                 <span className="whitespace-nowrap">or continue with</span>
                                 <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
