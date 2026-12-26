@@ -1,6 +1,6 @@
-# Utkal Campus — Backend API
+# Utkal Campus - Backend API
 
-Spring Boot REST API powering **Utkal Campus**, a student network and academic resource hub for Utkal University (Vani Vihar, Bhubaneswar).
+Spring Boot REST API powering **Utkal Campus**, a student network and academic resource hub for Utkal University, Bhubaneswar.
 
 ## Tech Stack
 * **Java 21** & **Spring Boot 3+**
@@ -65,15 +65,15 @@ The API will start on **`http://localhost:8080`**.
 ---
 
 ## Key API Endpoints
-* `POST /api/auth/register` — Register with email & password
-* `POST /api/auth/login` — Login with email & password
-* `POST /api/auth/google` — Sign in / register via Google ID token
-* `GET /api/posts` — Fetch filtered feed (`visibility`, `category`, `search`, `timeframe`)
-* `POST /api/posts` — Create post (`multipart/form-data`)
-* `PUT /api/posts/{id}` & `DELETE /api/posts/{id}` — Edit or delete own post
-* `POST /api/posts/{id}/like` — Toggle like
-* `GET /api/posts/{id}/comments` & `POST /api/posts/{id}/comments` — Threaded comments & replies
-* `DELETE /api/posts/comments/{commentId}` — Delete own comment/reply
-* `GET /api/resources` & `POST /api/resources` — Browse, search, and upload academic files
-* `GET /api/profile` & `PUT /api/profile` — View/update student profile, posts & uploads
-* `GET /api/notifications` & `PATCH /api/notifications/read-all` — Fetch & mark reply alerts as read
+* `POST /api/auth/register`: Register with email & password
+* `POST /api/auth/login`: Login with email & password
+* `POST /api/auth/google`: Sign in / register via Google ID token
+* `GET /api/posts`: Fetch filtered feed (`visibility`, `category`, `search`, `timeframe`)
+* `POST /api/posts`: Create post (`multipart/form-data`)
+* `PUT /api/posts/{id}` & `DELETE /api/posts/{id}`: Edit or delete own post
+* `POST /api/posts/{id}/like`: Toggle like
+* `GET /api/posts/{id}/comments` & `POST /api/posts/{id}/comments`: Threaded comments & replies
+* `DELETE /api/posts/comments/{commentId}`: Delete own comment/reply
+* `GET /api/resources` & `POST /api/resources`: Browse, search, and upload academic files
+* `GET /api/profile` & `PUT /api/profile`: View/update student profile, posts & uploads
+* `GET /api/notifications` & `PATCH /api/notifications/read-all`: Fetch & mark reply alerts as read

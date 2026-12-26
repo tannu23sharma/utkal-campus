@@ -31,8 +31,14 @@ public class User {
     @Column(nullable = true)
     private String password;
 
-    private String department;
-    private String course;
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "department_id")
+    private Department departmentEntity;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "course_id")
+    private Course courseEntity;
+
     private Integer startingYear;
     private Integer passingOutYear;
 
@@ -68,6 +74,22 @@ public class User {
 
     @Column(unique = true)
     private String campusId;
+
+    public String getDepartment() {
+        return departmentEntity != null ? departmentEntity.getName() : null;
+    }
+
+    public Long getDepartmentId() {
+        return departmentEntity != null ? departmentEntity.getId() : null;
+    }
+
+    public String getCourse() {
+        return courseEntity != null ? courseEntity.getName() : null;
+    }
+
+    public Long getCourseId() {
+        return courseEntity != null ? courseEntity.getId() : null;
+    }
 
     @PrePersist
     public void generateCampusId(){

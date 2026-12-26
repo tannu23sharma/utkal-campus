@@ -1,5 +1,6 @@
 package com.utkalcampus.backend.dto;
 
+import com.utkalcampus.backend.entity.AnnouncementTag;
 import com.utkalcampus.backend.entity.LostFoundStatus;
 import com.utkalcampus.backend.entity.PostCategory;
 import com.utkalcampus.backend.entity.PostVisibility;
@@ -14,6 +15,8 @@ public record PostResponse (
     PostCategory category,
     PostVisibility visibility,
     String department,
+    String issuedBy,
+    AnnouncementTag announcementTag,
     boolean anonymous,
     Long authorId,
     String authorUsername,
@@ -25,5 +28,8 @@ public record PostResponse (
     long commentCount,
     boolean likedByCurrentUser,
     boolean isAuthor,
-    LocalDateTime createdAt
+    LocalDateTime createdAt,
+    String threadId,
+    Integer threadPosition,
+    long threadCount
 ){}

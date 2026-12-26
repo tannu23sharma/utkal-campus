@@ -3,6 +3,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { AltArrowLeftLinearIcon, MagnifierLinearIcon, UserLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
 import { clearAuthSession } from '../utils/authSession';
+import { readStorageJson } from '../utils/storage';
+import { DEFAULT_OG, applyOgMeta } from '../utils/ogMeta';
+import Avatar from '../components/Avatar';
 import ThemeToggle from '../components/ThemeToggle';
 import CampusFeed from '../components/CampusFeed';
 import ResourcesVault from '../components/ResourcesVault';
@@ -35,16 +38,19 @@ export default function Home() {
     const rafRef = useRef(null);
 
     const fabRef = useRef(null);
-    const [homeTab, setHomeTab] = useState(() => {
-        const h = window.location.hash.toLowerCase();
-        if (h === '#announcements' || pathname === '/announcements') return 'ANNOUNCEMENTS';
-        if (h === '#resources' || pathname.startsWith('/resources')) return 'RESOURCES';
-        if (h === '#lost-found' || pathname === '/lost-found') return 'LOST_AND_FOUND';
-        return 'POSTS';
-    });
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [submittedQuery, setSubmittedQuery] = useState('');
+    const [searchAll, setSearchAll] = useState(false);
+    const homeTab = searchAll && submittedQuery
+        ? 'ALL'
+        : pathname.startsWith('/announcements')
+          ? 'ANNOUNCEMENTS'
+          : pathname.startsWith('/resources')
+            ? 'RESOURCES'
+            : pathname.startsWith('/lost-found')
+              ? 'LOST_AND_FOUND'
+              : 'POSTS';
     const [suggestions, setSuggestions] = useState([]);
     const [searchFocused, setSearchFocused] = useState(false);
     const searchInputRef = useRef(null);
@@ -101,13 +107,13 @@ export default function Home() {
     }, [searchOpen, searchQuery]);
 
     const [prefs, setPrefs] = useState(() =>
-        JSON.parse(localStorage.getItem('userPreferences') || '{"emailNotifs":true,"pushNotifs":true}')
+        readStorageJson('userPreferences', { emailNotifs: true, pushNotifs: true })
     );
     const [privacy, setPrivacy] = useState(() =>
-        JSON.parse(localStorage.getItem('userPrivacy') || '{"scope":"ALL","showPhoto":true}')
+        readStorageJson('userPrivacy', { scope: 'ALL', showPhoto: true })
     );
     const token = localStorage.getItem('token');
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
+    const user = readStorageJson('user', null);
     const isAuthenticated = Boolean(token && user);
 
     const updatePrefs = (next) => {
@@ -123,21 +129,40 @@ export default function Home() {
     };
 
     const activeTab =
-        pathname === '/announcements'
-            ? 'ANNOUNCEMENTS'
-            : pathname === '/repository' || pathname === '/resources'
-                ? 'REPOSITORY'
-                : pathname === '/explore' || pathname === '/search'
-                    ? 'EXPLORE'
-                    : pathname === '/notifications'
-                        ? 'NOTIFICATIONS'
-                        : pathname.startsWith('/profile') || pathname.startsWith('/@')
-                            ? 'PROFILE'
-                            : 'HOME';
+        pathname === '/explore' || pathname === '/search'
+            ? 'EXPLORE'
+            : pathname === '/notifications'
+              ? 'NOTIFICATIONS'
+              : pathname.startsWith('/profile') || pathname.startsWith('/@')
+                ? 'PROFILE'
+                : 'HOME';
 
     useEffect(() => {
         setTabsVisible(true);
     }, [homeTab, activeTab, pathname]);
+
+    useEffect(() => {
+        if (activeTab === 'PROFILE') return;
+        const tabTitle =
+            activeTab === 'ANNOUNCEMENTS'
+                ? 'Announcements'
+                : activeTab === 'REPOSITORY'
+                  ? 'Resources'
+                  : activeTab === 'EXPLORE'
+                    ? 'Explore'
+                    : activeTab === 'NOTIFICATIONS'
+                      ? 'Notifications'
+                      : homeTab === 'ANNOUNCEMENTS'
+                        ? 'Announcements'
+                        : homeTab === 'RESOURCES'
+                          ? 'Resources'
+                          : homeTab === 'LOST_AND_FOUND'
+                            ? 'Lost & Found'
+                            : homeTab === 'ALL'
+                              ? 'Search'
+                              : 'Feed';
+        applyOgMeta({ ...DEFAULT_OG, tabTitle });
+    }, [activeTab, homeTab]);
 
     useEffect(() => {
         if (activeTab !== 'HOME') return;
@@ -247,14 +272,12 @@ export default function Home() {
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 setSubmittedQuery(searchQuery.trim());
-                                if (searchQuery.trim()) {
-                                    setHomeTab('ALL');
-                                }
+                                setSearchAll(Boolean(searchQuery.trim()));
                                 setSuggestions([]);
                                 setSearchFocused(false);
                                 searchInputRef.current?.blur();
-                                if (location.pathname !== '/') {
-                                    navigate('/');
+                                if (pathname !== '/' && pathname !== '/posts') {
+                                    navigate('/posts');
                                 }
                             }}
                             className="w-full flex items-center gap-2 min-h-[40px]"
@@ -264,7 +287,7 @@ export default function Home() {
                                 onClick={() => {
                                     setSearchQuery('');
                                     setSubmittedQuery('');
-                                    setHomeTab((t) => (t === 'ALL' ? 'POSTS' : t));
+                                    setSearchAll(false);
                                     setSuggestions([]);
                                     setSearchOpen(false);
                                 }}
@@ -303,7 +326,7 @@ export default function Home() {
                                         onClick={() => {
                                             setSearchQuery('');
                                             setSubmittedQuery('');
-                                            setHomeTab((t) => (t === 'ALL' ? 'POSTS' : t));
+                                            setSearchAll(false);
                                             setSuggestions([]);
                                             searchInputRef.current?.focus();
                                         }}
@@ -352,10 +375,10 @@ export default function Home() {
                             className="w-10 h-10 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         >
                             {user?.profilePictureUrl && privacy?.showPhoto ? (
-                                <img
+                                <Avatar
                                     src={user.profilePictureUrl}
-                                    alt={user.fullName || 'Profile'}
-                                    className="w-7 h-7 rounded-full object-cover"
+                                    name={user.fullName}
+                                    sizeClass="w-7 h-7 text-xs font-semibold"
                                 />
                             ) : (
                                 <UserLinearIcon className="w-5 h-5" />
@@ -426,15 +449,19 @@ export default function Home() {
                                             role="tab"
                                             aria-selected={active}
                                             onClick={() => {
-                                                setHomeTab(t.key);
-                                                const hashMap = {
-                                                    POSTS: '/#posts',
-                                                    ANNOUNCEMENTS: '/#announcements',
-                                                    RESOURCES: '/#resources',
-                                                    LOST_AND_FOUND: '/#lost-found',
+                                                if (t.key === 'ALL') {
+                                                    setSearchAll(true);
+                                                    return;
+                                                }
+                                                setSearchAll(false);
+                                                const routeMap = {
+                                                    POSTS: '/posts',
+                                                    ANNOUNCEMENTS: '/announcements',
+                                                    RESOURCES: '/resources',
+                                                    LOST_AND_FOUND: '/lost-found',
                                                 };
-                                                if (hashMap[t.key]) {
-                                                    window.history.replaceState(null, '', hashMap[t.key]);
+                                                if (routeMap[t.key]) {
+                                                    navigate(routeMap[t.key]);
                                                 }
                                             }}
                                             className={`min-h-[40px] pb-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${

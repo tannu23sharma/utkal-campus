@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { useToast } from '../context/ToastContext';
+
 function GoogleIcon() {
     return (
         <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -41,26 +45,54 @@ function MicrosoftIcon() {
 }
 
 const PROVIDERS = [
-    { id: 'google', name: 'Google', Icon: GoogleIcon },
-    { id: 'github', name: 'GitHub', Icon: GitHubIcon },
-    { id: 'microsoft', name: 'Microsoft', Icon: MicrosoftIcon },
+    { id: 'google', supabaseId: 'google', name: 'Google', Icon: GoogleIcon },
+    { id: 'github', supabaseId: 'github', name: 'GitHub', Icon: GitHubIcon },
+    { id: 'microsoft', supabaseId: 'azure', name: 'Microsoft', Icon: MicrosoftIcon },
 ];
 
 export default function OAuthButtons({ mode = 'signin', disabled = false }) {
+    const toast = useToast();
+    const [pendingProvider, setPendingProvider] = useState('');
     const verb = mode === 'signup' ? 'Sign up' : 'Continue';
+
+    const handleOAuth = async (providerId, supabaseId) => {
+        if (disabled || pendingProvider) return;
+        if (!supabase) {
+            toast.error("Couldn't sign you in. Please try again.");
+            return;
+        }
+        setPendingProvider(providerId);
+        try {
+            const { data, error } = await supabase.auth.signInWithOAuth({
+                provider: supabaseId,
+                options: {
+                    redirectTo: `${window.location.origin}/oauth2/callback`,
+                },
+            });
+            if (error || !data?.url) {
+                toast.error("Couldn't sign you in. Please try again.");
+                setPendingProvider('');
+                return;
+            }
+            window.location.assign(data.url);
+        } catch {
+            toast.error("Couldn't sign you in. Please try again.");
+            setPendingProvider('');
+        }
+    };
 
     return (
         <div className="w-full grid grid-cols-3 gap-3">
-            {PROVIDERS.map(({ id, name, Icon }) => {
+            {PROVIDERS.map(({ id, supabaseId, name, Icon }) => {
                 const label = `${verb} with ${name}`;
                 return (
                     <button
                         key={id}
                         type="button"
-                        disabled={disabled}
+                        disabled={disabled || Boolean(pendingProvider)}
                         aria-label={label}
                         title={label}
-                        onClick={() => window.location.assign(`/oauth2/authorization/${id}`)}
+                        onClick={() => handleOAuth(id, supabaseId)}
                         className="h-10 w-full rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-700 dark:text-slate-100 flex items-center justify-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 disabled:opacity-50"
                     >
                         <Icon />

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { AltArrowLeftLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
 import { useSmartBack } from '../utils/useSmartBack';
-import DepartmentSelect from '../components/DepartmentSelect';
+import { useToast } from '../context/ToastContext';
+import CourseSelect from '../components/CourseSelect';
 import YearDialer from '../components/YearDialer';
 import ConfirmModal from '../components/ConfirmModal';
 
@@ -14,6 +15,7 @@ const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 
 export default function EditProfile() {
     const navigate = useNavigate();
+    const toast = useToast();
     const storedForBack = JSON.parse(localStorage.getItem('user') || '{}');
     const ownProfilePath = storedForBack?.username
         ? `/@${encodeURIComponent(storedForBack.username)}`
@@ -21,13 +23,12 @@ export default function EditProfile() {
     const goBack = useSmartBack(ownProfilePath);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState('');
     const [confirmNameOpen, setConfirmNameOpen] = useState(false);
 
     const [initial, setInitial] = useState({
         fullName: '',
         bio: '',
-        department: 'Computer Science & Applications',
+        courseId: null,
         course: '',
         startingYear: String(CURRENT_YEAR),
         passingOutYear: String(CURRENT_YEAR + 4),
@@ -35,7 +36,7 @@ export default function EditProfile() {
 
     const [fullName, setFullName] = useState('');
     const [bio, setBio] = useState('');
-    const [department, setDepartment] = useState('Computer Science & Applications');
+    const [courseId, setCourseId] = useState(null);
     const [course, setCourse] = useState('');
     const [startingYear, setStartingYear] = useState(String(CURRENT_YEAR));
     const [passingOutYear, setPassingOutYear] = useState(String(CURRENT_YEAR + 4));
@@ -48,7 +49,7 @@ export default function EditProfile() {
                 const loaded = {
                     fullName: data.fullName || '',
                     bio: data.bio || '',
-                    department: data.department || 'Computer Science & Applications',
+                    courseId: data.courseId || null,
                     course: data.course || '',
                     startingYear: data.startingYear ? String(data.startingYear) : String(CURRENT_YEAR),
                     passingOutYear: data.passingOutYear ? String(data.passingOutYear) : String(CURRENT_YEAR + 4),
@@ -56,13 +57,13 @@ export default function EditProfile() {
                 setInitial(loaded);
                 setFullName(loaded.fullName);
                 setBio(loaded.bio);
-                setDepartment(loaded.department);
+                setCourseId(loaded.courseId);
                 setCourse(loaded.course);
                 setStartingYear(loaded.startingYear);
                 setPassingOutYear(loaded.passingOutYear);
                 setNameChangedAt(data.nameChangedAt || null);
             } catch {
-                setError('Failed to load profile.');
+                toast.error('Failed to load profile.');
             } finally {
                 setLoading(false);
             }
@@ -79,20 +80,21 @@ export default function EditProfile() {
     const hasChanges =
         nameModified ||
         bio.trim() !== initial.bio.trim() ||
-        department !== initial.department ||
-        course.trim() !== initial.course.trim() ||
+        courseId !== initial.courseId ||
         startingYear !== initial.startingYear ||
         passingOutYear !== initial.passingOutYear;
 
     const performSave = async () => {
+        if (!courseId) {
+            toast.error('Please select an official Utkal University course.');
+            return;
+        }
         setSaving(true);
-        setError('');
         try {
             const { data } = await api.put('/profile', {
                 fullName: fullName.trim(),
                 bio: bio.trim() || null,
-                department,
-                course: course.trim() || null,
+                courseId,
                 startingYear: startingYear ? Number(startingYear) : null,
                 passingOutYear: passingOutYear ? Number(passingOutYear) : null,
             });
@@ -102,16 +104,20 @@ export default function EditProfile() {
                 JSON.stringify({
                     ...stored,
                     fullName: data.fullName,
+                    departmentId: data.departmentId,
                     department: data.department,
+                    courseId: data.courseId,
                     course: data.course,
                     startingYear: data.startingYear,
                     passingOutYear: data.passingOutYear,
                 })
             );
             window.dispatchEvent(new Event('user-updated'));
+            toast.success('Profile updated.');
             navigate('/profile', { replace: true });
         } catch (err) {
-            setError(err.response?.data?.message || 'Failed to update profile.');
+            const msg = err.response?.data?.message || 'Failed to update profile.';
+            toast.error(msg);
         } finally {
             setSaving(false);
             setConfirmNameOpen(false);
@@ -120,9 +126,8 @@ export default function EditProfile() {
 
     const handleSave = (e) => {
         e.preventDefault();
-        setError('');
         if (!fullName.trim()) {
-            setError('Name is required.');
+            toast.error('Name is required.');
             return;
         }
         if (nameModified) {
@@ -169,12 +174,6 @@ export default function EditProfile() {
                     </div>
                 ) : (
                     <div className="px-4 py-5 space-y-4">
-                        {error && (
-                            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950 text-xs text-rose-600 dark:text-rose-400">
-                                {error}
-                            </div>
-                        )}
-
                         <div>
                             <div className="relative">
                                 <input
@@ -234,39 +233,16 @@ export default function EditProfile() {
                             </div>
                         </div>
 
-                        <div className="relative">
-                            <DepartmentSelect
-                                value={department}
-                                onChange={(e) => setDepartment(e.target.value)}
-                                className={boxInputClass}
-                            />
-                            <label
-                                className={`pointer-events-none absolute left-3.5 transition-all ${
-                                    department
-                                        ? 'top-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400'
-                                        : 'top-3.5 text-sm font-normal text-slate-400'
-                                }`}
-                            >
-                                Department
-                            </label>
-                        </div>
-
-                        <div className="relative">
-                            <input
-                                id="edit-course"
-                                type="text"
-                                placeholder=" "
-                                value={course}
-                                onChange={(e) => setCourse(e.target.value)}
-                                className={`peer ${boxInputClass}`}
-                            />
-                            <label
-                                htmlFor="edit-course"
-                                className="pointer-events-none absolute left-3.5 top-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 transition-all peer-placeholder-shown:top-3.5 peer-placeholder-shown:text-sm peer-placeholder-shown:font-normal peer-focus:top-1.5 peer-focus:text-[11px] peer-focus:font-medium peer-focus:text-indigo-600 dark:peer-focus:text-indigo-400"
-                            >
-                                Course
-                            </label>
-                        </div>
+                        <CourseSelect
+                            id="edit-course"
+                            label="Course / Programme"
+                            value={course}
+                            onChange={(e) => {
+                                setCourse(e.target.value);
+                                setCourseId(e.target.courseId ?? null);
+                            }}
+                            className={boxInputClass}
+                        />
 
                         <div className="pt-2 grid grid-cols-2 gap-6">
                             <YearDialer

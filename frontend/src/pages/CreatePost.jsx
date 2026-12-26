@@ -1,5 +1,5 @@
 import { useSmartBack } from '../utils/useSmartBack';
-import { AltArrowDownLinearIcon, CloseCircleLinearIcon, GalleryLinearIcon } from '@solar-icons/react';
+import { AltArrowDownLinearIcon, CloseCircleLinearIcon } from '@solar-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -8,71 +8,43 @@ import Placeholder from '@tiptap/extension-placeholder';
 import api from '../api/axios';
 import { FloatingInput } from '../components/FloatingField';
 import UrlPreviewCard from '../components/UrlPreviewCard';
-
-function serializeInline(nodes = []) {
-    return nodes
-        .map((node) => {
-            if (node.type === 'hardBreak') return '\n';
-            if (node.type !== 'text') return '';
-            let text = node.text || '';
-            for (const mark of node.marks || []) {
-                if (mark.type === 'code') text = `\`${text}\``;
-                else if (mark.type === 'bold') text = `**${text}**`;
-                else if (mark.type === 'italic') text = `*${text}*`;
-                else if (mark.type === 'strike') text = `~~${text}~~`;
-            }
-            return text;
-        })
-        .join('');
-}
-
-function tiptapToMarkdown(doc) {
-    if (!doc?.content) return '';
-    return doc.content
-        .map((node) => {
-            if (node.type === 'paragraph') return serializeInline(node.content);
-            if (node.type === 'codeBlock') {
-                const code = (node.content || []).map((n) => n.text || '').join('');
-                return `\`\`\`\n${code}\n\`\`\``;
-            }
-            if (node.type === 'bulletList') {
-                return (node.content || [])
-                    .map((li) => `- ${serializeInline(li.content?.[0]?.content)}`)
-                    .join('\n');
-            }
-            if (node.type === 'orderedList') {
-                return (node.content || [])
-                    .map((li, idx) => `${idx + 1}. ${serializeInline(li.content?.[0]?.content)}`)
-                    .join('\n');
-            }
-            return '';
-        })
-        .join('\n')
-        .trim();
-}
+import FormattingToolbar from '../components/FormattingToolbar';
+import Avatar from '../components/Avatar';
+import { tiptapToMarkdown } from '../utils/tiptapMarkdown';
+import { readStorageJson } from '../utils/storage';
+import { ANNOUNCEMENT_TAGS } from '../utils/classifyNotice';
+import { clearFeedCache } from '../utils/feedCache';
+import { CONTENT_LIMITS, collapseBlankLines, countCharsWithNewlines, getMaxCharsForMode, normalizeNewlines } from '../utils/contentLimits';
+import { useToast } from '../context/ToastContext';
+import { compressForUpload } from '../utils/compressUpload';
 
 export default function CreatePost({ mode = 'post' }) {
     const isAnnouncement = mode === 'announcement';
     const isLostFound = mode === 'lost-found';
+    const currentUser = readStorageJson('user', {});
     const navigate = useNavigate();
+    const toast = useToast();
     const goBack = useSmartBack(
-        isAnnouncement ? '/#announcements' : isLostFound ? '/#lost-found' : '/#posts'
+        isAnnouncement ? '/announcements' : isLostFound ? '/lost-found' : '/posts'
     );
     const fileInputRef = useRef(null);
     const [heading, setHeading] = useState('');
     const [issuedBy, setIssuedBy] = useState('');
+    const [announcementTag, setAnnouncementTag] = useState('GENERAL');
     const [statusType, setStatusType] = useState('Lost');
     const [locationText, setLocationText] = useState('');
     const [hasText, setHasText] = useState(false);
     const [editorText, setEditorText] = useState('');
     const [imageFile, setImageFile] = useState(null);
     const [visibility, setVisibility] = useState(
-        () =>
-            JSON.parse(localStorage.getItem('userPrivacy') || '{}')
-                .defaultPostVisibility || 'GLOBAL'
+        () => readStorageJson('userPrivacy', {}).defaultPostVisibility || 'GLOBAL'
     );
     const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState('');
+    const [threadSegments, setThreadSegments] = useState([]);
+    const segmentRefs = useRef({});
+    const pendingFocusSegIdRef = useRef(null);
+    const maxChars = getMaxCharsForMode(mode);
+    const openingCharCount = countCharsWithNewlines(editorText);
     const [viewport, setViewport] = useState(() => ({
         height: typeof window !== 'undefined' && window.visualViewport ? window.visualViewport.height : null,
         offsetTop: typeof window !== 'undefined' && window.visualViewport ? window.visualViewport.offsetTop : 0,
@@ -83,6 +55,9 @@ export default function CreatePost({ mode = 'post' }) {
             StarterKit.configure({
                 heading: false,
                 blockquote: false,
+                strike: false,
+                code: false,
+                codeBlock: false,
                 horizontalRule: false,
             }),
             Placeholder.configure({
@@ -92,11 +67,11 @@ export default function CreatePost({ mode = 'post' }) {
         autofocus: true,
         editorProps: {
             attributes: {
-                class: 'tiptap w-full bg-transparent border-0 p-0 pt-1 text-base leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none min-h-[180px]',
+                class: 'tiptap w-full bg-transparent border-0 p-0 pt-1 text-base leading-[1.5] text-slate-900 dark:text-slate-100 focus:outline-none',
             },
         },
         onUpdate: ({ editor: ed }) => {
-            const txt = ed.getText();
+            const txt = normalizeNewlines(ed.getText({ blockSeparator: '\n' }));
             setHasText(Boolean(txt.trim()));
             setEditorText(txt);
         },
@@ -114,16 +89,60 @@ export default function CreatePost({ mode = 'post' }) {
         };
     }, []);
 
+    useEffect(() => {
+        if (!editor?.view?.dom) return;
+        editor.view.dom.style.minHeight = threadSegments.length > 0 ? '1.5rem' : '7rem';
+    }, [editor, threadSegments.length]);
+
+    useEffect(() => {
+        const targetId = pendingFocusSegIdRef.current;
+        if (!targetId) return;
+        const el = segmentRefs.current[targetId];
+        if (el) {
+            pendingFocusSegIdRef.current = null;
+            el.focus({ preventScroll: true });
+            el.setSelectionRange(0, 0);
+            requestAnimationFrame(() => {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        }
+    }, [threadSegments]);
+
+    const allSegmentsValid = threadSegments.every((seg) => {
+        const normalized = normalizeNewlines(seg.text);
+        return normalized.trim().length > 0 && normalized.length <= maxChars;
+    });
+    const openingOverLimit = openingCharCount > maxChars;
+    const titleOverLimit = heading.trim().length > CONTENT_LIMITS.TITLE;
+
     const canSubmit =
         (hasText || Boolean(imageFile)) &&
+        !openingOverLimit &&
+        !titleOverLimit &&
+        allSegmentsValid &&
         (!isLostFound || Boolean(heading.trim())) &&
+        (!isAnnouncement || Boolean(heading.trim())) &&
         !submitting;
+
+    const addThreadSegment = () => {
+        if (threadSegments.length + 1 >= CONTENT_LIMITS.MAX_THREAD_SEGMENTS) return;
+        const newId = Date.now() + Math.random();
+        pendingFocusSegIdRef.current = newId;
+        setThreadSegments((prev) => [...prev, { id: newId, text: '' }]);
+    };
+
+    const updateThreadSegment = (id, text) => {
+        setThreadSegments((prev) => prev.map((s) => (s.id === id ? { ...s, text } : s)));
+    };
+
+    const removeThreadSegment = (id) => {
+        setThreadSegments((prev) => prev.filter((s) => s.id !== id));
+    };
 
     const handleSubmit = async (e) => {
         if (e) e.preventDefault();
         if (!canSubmit || !editor) return;
         setSubmitting(true);
-        setError('');
         try {
             const markdown = tiptapToMarkdown(editor.getJSON());
             const plainFirstLine =
@@ -142,39 +161,63 @@ export default function CreatePost({ mode = 'post' }) {
                 : isLostFound
                   ? `[${statusType}] ${heading.trim()}`
                   : derivedTitle;
-            const fullContent = isLostFound && locationText.trim()
+            const rawContent = isLostFound && locationText.trim()
                 ? `${markdown ? `${markdown}\n\n` : ''}Location: ${locationText.trim()}`
                 : markdown || ' ';
+            const fullContent = collapseBlankLines(rawContent) || ' ';
+            const category = isAnnouncement ? 'ANNOUNCEMENT' : isLostFound ? 'LOST_AND_FOUND' : 'QUESTION';
 
-            const formData = new FormData();
-            formData.append('title', fullTitle);
-            formData.append('content', fullContent);
-            formData.append(
-                'category',
-                isAnnouncement ? 'ANNOUNCEMENT' : isLostFound ? 'LOST_AND_FOUND' : 'QUESTION'
+            if (threadSegments.length > 0) {
+                const segments = [
+                    { title: fullTitle, content: fullContent },
+                    ...threadSegments.map((seg, idx) => {
+                        const firstLine = seg.text.split('\n').map((l) => l.trim()).find(Boolean) || `Part ${idx + 2}`;
+                        const segTitle = firstLine.length > 80 ? `${firstLine.slice(0, 77)}...` : firstLine;
+                        return { title: segTitle, content: collapseBlankLines(seg.text) };
+                    }),
+                ];
+                await api.post('/posts/thread', {
+                    category,
+                    visibility,
+                    issuedBy: isAnnouncement && issuedBy.trim() ? issuedBy.trim() : null,
+                    tag: isAnnouncement ? announcementTag : null,
+                    segments,
+                });
+            } else {
+                const formData = new FormData();
+                formData.append('title', fullTitle);
+                formData.append('content', fullContent);
+                formData.append('category', category);
+                formData.append('visibility', visibility);
+                if (isAnnouncement) {
+                    formData.append('tag', announcementTag);
+                    if (issuedBy.trim()) formData.append('issuedBy', issuedBy.trim());
+                }
+                if (imageFile) {
+                    const preparedImage = await compressForUpload(imageFile);
+                    formData.append('image', preparedImage);
+                }
+                await api.post('/posts', formData, {
+                    headers: { 'Content-Type': 'multipart/form-data' },
+                });
+            }
+            clearFeedCache();
+            toast.success(
+                threadSegments.length > 0
+                    ? 'Thread published.'
+                    : isAnnouncement
+                      ? 'Announcement published.'
+                      : 'Post published.'
             );
-            formData.append('visibility', visibility);
-            if (isAnnouncement && issuedBy.trim()) formData.append('issuedBy', issuedBy.trim());
-            if (imageFile) formData.append('image', imageFile);
-            await api.post('/posts', formData, {
-                headers: { 'Content-Type': 'multipart/form-data' },
-            });
             navigate(
-                isAnnouncement ? '/#announcements' : isLostFound ? '/#lost-found' : '/#posts',
+                isAnnouncement ? '/announcements' : isLostFound ? '/lost-found' : '/posts',
                 { replace: true }
             );
         } catch (err) {
-            setError(err.response?.data?.error || 'Failed to publish post.');
+            toast.error(err.response?.data?.message || err.response?.data?.error || 'Could not publish post.');
             setSubmitting(false);
         }
     };
-
-    const toolBtn = (active) =>
-        `min-w-[40px] h-10 shrink-0 flex items-center justify-center rounded-lg transition text-xs font-semibold ${
-            active
-                ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
-                : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-indigo-400 dark:hover:bg-slate-800/80'
-        }`;
 
     return (
         <div
@@ -216,17 +259,27 @@ export default function CreatePost({ mode = 'post' }) {
             </header>
 
             <main className="flex-1 overflow-y-auto max-w-2xl w-full mx-auto px-4 py-4 space-y-4">
-                {error && (
-                    <div className="p-3 text-xs bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 rounded-lg border border-red-200 dark:border-red-900">
-                        {error}
-                    </div>
-                )}
-
                 {isAnnouncement && (
                     <div className="space-y-3 mb-3">
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                            {ANNOUNCEMENT_TAGS.map((t) => (
+                                <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => setAnnouncementTag(t.id)}
+                                    className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
+                                        announcementTag === t.id
+                                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                                            : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                    }`}
+                                >
+                                    {t.label}
+                                </button>
+                            ))}
+                        </div>
                         <FloatingInput
                             id="ann-heading"
-                            label="Heading"
+                            label="Title"
                             type="text"
                             required
                             value={heading}
@@ -277,119 +330,123 @@ export default function CreatePost({ mode = 'post' }) {
                         />
                     </div>
                 )}
-                <EditorContent editor={editor} />
-                <UrlPreviewCard text={editorText} debounceMs={600} />
+                <div className="flex flex-col">
+                    <div className="flex items-stretch gap-3">
+                        <div className="flex flex-col items-center shrink-0">
+                            <Avatar
+                                src={currentUser?.profilePictureUrl}
+                                name={currentUser?.fullName}
+                                sizeClass="w-9 h-9 text-sm font-semibold"
+                            />
+                            {threadSegments.length > 0 && (
+                                <div className="w-[2px] flex-1 rounded-full bg-neutral-200 dark:bg-neutral-700/80 my-1 min-h-[12px]" />
+                            )}
+                        </div>
+                        <div className={`min-w-0 flex-1 space-y-1.5 ${threadSegments.length > 0 ? 'pb-2' : 'pb-3'}`}>
+                            <EditorContent editor={editor} />
+                            <UrlPreviewCard text={editorText} debounceMs={600} />
 
-                {imageFile && (
-                    <div className="relative inline-block rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 max-w-xs">
-                        <img
-                            src={URL.createObjectURL(imageFile)}
-                            alt="Attachment preview"
-                            className="max-h-48 w-auto object-cover"
-                        />
-                        <button
-                            type="button"
-                            onClick={() => setImageFile(null)}
-                            aria-label="Remove image"
-                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-900/75 text-white flex items-center justify-center text-xs hover:bg-slate-900"
-                        >
-                            ✕
-                        </button>
+                            {imageFile && (
+                                <div className="relative inline-block rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 max-w-xs">
+                                    <img
+                                        src={URL.createObjectURL(imageFile)}
+                                        alt="Attachment preview"
+                                        className="max-h-48 w-auto object-cover"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setImageFile(null)}
+                                        aria-label="Remove image"
+                                        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-900/75 text-white flex items-center justify-center text-xs hover:bg-slate-900"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+                            )}
+                        </div>
                     </div>
-                )}
+
+                    {threadSegments.map((seg, idx) => {
+                        const isLast = idx === threadSegments.length - 1;
+                        const segLen = countCharsWithNewlines(seg.text);
+                        const segOver = segLen > maxChars;
+                        return (
+                            <div key={seg.id} className="flex items-stretch gap-3">
+                                <div className="flex flex-col items-center shrink-0">
+                                    <Avatar
+                                        src={currentUser?.profilePictureUrl}
+                                        name={currentUser?.fullName}
+                                        sizeClass="w-9 h-9 text-sm font-semibold"
+                                    />
+                                    {!isLast && (
+                                        <div className="w-[2px] flex-1 rounded-full bg-neutral-200 dark:bg-neutral-700/80 my-1 min-h-[12px]" />
+                                    )}
+                                </div>
+                                <div className={`min-w-0 flex-1 space-y-1 ${isLast ? 'pb-3' : 'pb-2'}`}>
+                                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                                        <span className="font-medium">
+                                            Part {idx + 2} of {threadSegments.length + 1}
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <span
+                                                className={`tabular-nums ${
+                                                    segOver
+                                                        ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                                                        : ''
+                                                }`}
+                                            >
+                                                {segLen}/{maxChars}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => removeThreadSegment(seg.id)}
+                                                aria-label={`Remove part ${idx + 2}`}
+                                                className="text-slate-400 hover:text-rose-500 transition px-1"
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <textarea
+                                        ref={(el) => {
+                                            if (el) segmentRefs.current[seg.id] = el;
+                                            else delete segmentRefs.current[seg.id];
+                                        }}
+                                        value={seg.text}
+                                        onChange={(e) => {
+                                            updateThreadSegment(seg.id, e.target.value);
+                                            e.target.style.height = 'auto';
+                                            e.target.style.height = `${e.target.scrollHeight}px`;
+                                        }}
+                                        placeholder="Add another post to your thread..."
+                                        rows={1}
+                                        className={`w-full bg-transparent border-0 p-0 text-base leading-[1.5] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none overflow-hidden ${
+                                            isLast ? 'min-h-[3rem]' : 'min-h-[1.5rem]'
+                                        }`}
+                                    />
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
             </main>
 
-            <div className="shrink-0 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] px-4">
-                <div className="max-w-2xl mx-auto flex items-center gap-1 overflow-x-auto no-scrollbar">
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleBold().run()}
-                        title="Bold"
-                        aria-label="Bold"
-                        className={`${toolBtn(editor?.isActive('bold'))} font-bold`}
-                    >
-                        B
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleItalic().run()}
-                        title="Italic"
-                        aria-label="Italic"
-                        className={`${toolBtn(editor?.isActive('italic'))} italic font-serif`}
-                    >
-                        I
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleStrike().run()}
-                        title="Strikethrough"
-                        aria-label="Strikethrough"
-                        className={`${toolBtn(editor?.isActive('strike'))} line-through`}
-                    >
-                        S
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleCode().run()}
-                        title="Inline Code"
-                        aria-label="Inline Code"
-                        className={`${toolBtn(editor?.isActive('code'))} font-mono`}
-                    >
-                        {'<>'}
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
-                        title="Code Block"
-                        aria-label="Code Block"
-                        className={`${toolBtn(editor?.isActive('codeBlock'))} font-mono text-[11px]`}
-                    >
-                        {'{ }'}
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleBulletList().run()}
-                        title="Bullet List"
-                        aria-label="Bullet List"
-                        className={toolBtn(editor?.isActive('bulletList'))}
-                    >
-                        •≡
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-                        title="Numbered List"
-                        aria-label="Numbered List"
-                        className={toolBtn(editor?.isActive('orderedList'))}
-                    >
-                        1.
-                    </button>
-                    <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => fileInputRef.current?.click()}
-                        title="Add Image"
-                        aria-label="Add Image"
-                        className={toolBtn(false)}
-                    >
-                        <GalleryLinearIcon className="w-4 h-4" />
-                    </button>
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => setImageFile(e.target.files?.[0] || null)}
-                        className="hidden"
-                    />
-                </div>
-            </div>
+            <FormattingToolbar
+                editor={editor}
+                onMediaClick={() => fileInputRef.current?.click()}
+                mediaLabel="Add Image"
+                charCount={openingCharCount}
+                maxChars={maxChars}
+                onAddThread={threadSegments.length + 1 < CONTENT_LIMITS.MAX_THREAD_SEGMENTS ? addThreadSegment : null}
+                canAddThread={hasText && !openingOverLimit}
+            />
+            <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+                className="hidden"
+            />
         </div>
     );
 }

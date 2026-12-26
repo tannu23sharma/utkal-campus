@@ -21,3 +21,12 @@ export function formatRelativeTime(dateInput) {
 
     return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+export function formatExactDateTime(dateInput) {
+    if (!dateInput) return '';
+    const date = new Date(dateInput);
+    if (Number.isNaN(date.getTime())) return '';
+    const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const day = date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    return `${time} · ${day}`;
+}

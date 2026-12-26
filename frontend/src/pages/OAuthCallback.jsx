@@ -1,86 +1,65 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
+import { useToast } from '../context/ToastContext';
+import { supabase } from '../lib/supabase';
 import { clearAuthSession, setAuthSession } from '../utils/authSession';
 
-const ERROR_MESSAGES = {
-    email_unverified:
-        'Your OAuth provider did not provide a verified email address. Please verify your email with the provider or register with email and password.',
-    unverified_local_account:
-        'An unconfirmed account already exists for this email. Please confirm your email first before linking an OAuth provider.',
-    oauth_failed: 'OAuth sign-in could not be completed. Please try again.',
-};
+const AUTH_INVALID_MESSAGE = "Couldn't sign you in. Please try again.";
 
 export default function OAuthCallback() {
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
+    const toast = useToast();
+    const startedRef = useRef(false);
     const errorCode = searchParams.get('error');
-    const hash = typeof window !== 'undefined' && window.location.hash.startsWith('#')
-        ? window.location.hash.slice(1)
-        : '';
-    const token = errorCode ? '' : new URLSearchParams(hash).get('token') || '';
-    const [error, setError] = useState(() => {
-        if (errorCode) return ERROR_MESSAGES[errorCode] || ERROR_MESSAGES.oauth_failed;
-        if (!token) return 'Missing authentication token from OAuth callback.';
-        return '';
-    });
+    const code = errorCode ? '' : searchParams.get('code') || '';
 
     useEffect(() => {
-        if (errorCode || !token) return;
+        if (startedRef.current) return;
+        startedRef.current = true;
+
+        if (errorCode || !code || !supabase) {
+            clearAuthSession();
+            toast.error(AUTH_INVALID_MESSAGE);
+            navigate('/login', { replace: true });
+            return;
+        }
 
         let cancelled = false;
-        clearAuthSession();
-        localStorage.setItem('token', token);
-        api.get('/profile')
-            .then(({ data }) => {
+        window.history.replaceState(null, '', window.location.pathname);
+
+        (async () => {
+            try {
+                clearAuthSession();
+                const { data: sessionData, error: exchangeError } =
+                    await supabase.auth.exchangeCodeForSession(code);
+                const accessToken = sessionData?.session?.access_token;
+                if (exchangeError || !accessToken) {
+                    if (!cancelled) {
+                        toast.error(AUTH_INVALID_MESSAGE);
+                        navigate('/login', { replace: true });
+                    }
+                    return;
+                }
+
+                const { data } = await api.post('/auth/supabase', { accessToken });
                 if (cancelled) return;
-                const needsDepartment = !data?.department;
-                setAuthSession({
-                    token,
-                    id: data.id,
-                    username: data.username,
-                    email: data.email || '',
-                    fullName: data.fullName,
-                    department: data.department,
-                    role: data.role,
-                    profilePictureUrl: data.profilePictureUrl,
-                    bannerImageUrl: data.bannerImageUrl,
-                    profileCompleted: !needsDepartment,
-                });
-                navigate(needsDepartment ? '/complete-profile' : '/#posts', { replace: true });
-            })
-            .catch(() => {
+                setAuthSession(data);
+                await supabase.auth.signOut({ scope: 'local' });
+                navigate(data?.profileCompleted ? '/posts' : '/complete-profile', { replace: true });
+            } catch (err) {
                 if (cancelled) return;
                 clearAuthSession();
-                setError('Could not load your profile after OAuth sign-in.');
-            });
+                toast.error(err.response?.data?.message || AUTH_INVALID_MESSAGE);
+                navigate('/login', { replace: true });
+            }
+        })();
 
         return () => {
             cancelled = true;
         };
-    }, [errorCode, token, navigate]);
+    }, [errorCode, code, navigate, toast]);
 
-    return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 transition-colors">
-            <div className="max-w-md w-full bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                        {error ? 'Sign-in issue' : 'Signing you in...'}
-                    </h1>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        {error || 'Completing OAuth authentication.'}
-                    </p>
-                </div>
-
-                {error && (
-                    <Link
-                        to="/login"
-                        className="block w-full py-2.5 text-center bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg text-sm transition"
-                    >
-                        Back to Login
-                    </Link>
-                )}
-            </div>
-        </div>
-    );
+    return <div className="h-dvh bg-slate-50 dark:bg-slate-950 transition-colors" />;
 }

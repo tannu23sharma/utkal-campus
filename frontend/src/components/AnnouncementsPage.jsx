@@ -5,46 +5,29 @@ import { formatRelativeTime } from '../utils/formatTime';
 import { AnnouncementsSkeleton } from './Skeletons';
 import ActionBar from './ActionBar';
 import UrlPreviewCard from './UrlPreviewCard';
-
-function classifyNotice(post) {
-    const text = `${post.title || ''} ${post.content || ''}`.toLowerCase();
-    let category = 'General';
-    if (/\b(exam|internal|mid-sem|semester|timetable|schedule|result)\b/.test(text)) {
-        category = 'Exam';
-    } else if (/\b(holiday|closed|vacation|festival)\b/.test(text)) {
-        category = 'Holiday';
-    } else if (/\b(meetup|workshop|hackathon|seminar|event|fest)\b/.test(text)) {
-        category = 'Event';
-    } else if (post.visibility === 'DEPARTMENT') {
-        category = 'Department';
-    }
-
-    const isPinned =
-        Boolean(post.isPinned) ||
-        /\b(urgent|deadline|exam|timetable|mandatory)\b/.test(text);
-
-    const scope =
-        post.visibility === 'DEPARTMENT' && post.department
-            ? post.department
-            : 'University-wide';
-
-    const issuedBy = post.issuedBy?.trim() || null;
-
-    const issuedAt = post.issuedAt || post.createdAt;
-    const postedBy = post.authorName || 'Campus Student';
-
-    return { category, isPinned, scope, issuedBy, issuedAt, postedBy };
-}
+import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
+import { extractUrlsAndTrim } from '../utils/extractFirstUrl';
+import { ANNOUNCEMENT_TAGS, classifyNotice } from '../utils/classifyNotice';
+import { readStorageJson } from '../utils/storage';
+import NewItemsPill from './NewItemsPill';
+import { getFeedCache, setFeedCache } from '../utils/feedCache';
 
 export default function AnnouncementsPage({ searchQuery = '' }) {
-    const [posts, setPosts] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [activeTag, setActiveTag] = useState('ALL');
+    const cacheKey = `announcements:${activeTag}`;
+    const initialCached = getFeedCache(cacheKey);
+
+    const [posts, setPosts] = useState(() => initialCached?.items || []);
+    const [bufferedNotices, setBufferedNotices] = useState([]);
+    const [loading, setLoading] = useState(() => !initialCached?.items);
     const [error, setError] = useState('');
+    const postsRef = useRef(posts);
+    postsRef.current = posts;
 
     const [selectedNotice, setSelectedNotice] = useState(null);
     const navigate = useNavigate();
     const [bookmarkedIds, setBookmarkedIds] = useState(() =>
-        JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]')
+        readStorageJson('bookmarkedPosts', [])
     );
     const [visibleCount, setVisibleCount] = useState(20);
     const sentinelRef = useRef(null);
@@ -108,24 +91,80 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
         });
     };
 
-    const fetchAnnouncements = async () => {
-        setLoading(true);
-        setError('');
+    const fetchAnnouncements = async (tagFilter = activeTag, { background = false } = {}) => {
+        const key = `announcements:${tagFilter}`;
+        const cached = getFeedCache(key);
+        if (!background && !cached?.items) {
+            setLoading(true);
+        }
+        if (!cached?.items) {
+            setError('');
+        }
         try {
-            const { data } = await api.get('/posts', {
-                params: { visibility: 'GLOBAL', category: 'ANNOUNCEMENT' },
-            });
-            setPosts(Array.isArray(data) ? data : []);
+            const params = { visibility: 'GLOBAL', category: 'ANNOUNCEMENT' };
+            if (tagFilter && tagFilter !== 'ALL') {
+                params.tag = tagFilter;
+            }
+            const { data } = await api.get('/posts', { params });
+            const list = Array.isArray(data) ? data : [];
+            const current = postsRef.current;
+
+            if (background && current.length > 0 && tagFilter === activeTag) {
+                const existingIds = new Set(current.map((p) => p.id));
+                const newer = list.filter((p) => !existingIds.has(p.id));
+                if (newer.length > 0) {
+                    setBufferedNotices((prev) => {
+                        const prevIds = new Set(prev.map((p) => p.id));
+                        return [...newer.filter((p) => !prevIds.has(p.id)), ...prev];
+                    });
+                }
+            } else if (tagFilter === activeTag) {
+                setPosts(list);
+                setFeedCache(key, { items: list });
+                setBufferedNotices([]);
+            }
         } catch (err) {
-            setError(err.response?.data?.message || 'Failed to load announcements.');
+            if (postsRef.current.length === 0) {
+                setError(err.response?.data?.message || 'Failed to load announcements.');
+            }
         } finally {
             setLoading(false);
         }
     };
 
     useEffect(() => {
-        fetchAnnouncements();
-    }, []);
+        const cached = getFeedCache(cacheKey);
+        if (cached?.items) {
+            setPosts(cached.items);
+            setLoading(false);
+            setError('');
+            setBufferedNotices([]);
+            fetchAnnouncements(activeTag, { background: true });
+        } else {
+            setPosts([]);
+            setBufferedNotices([]);
+            fetchAnnouncements(activeTag, { background: false });
+        }
+    }, [activeTag]);
+
+    useEffect(() => {
+        const timer = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchAnnouncements(activeTag, { background: true });
+            }
+        }, 20000);
+        return () => clearInterval(timer);
+    }, [activeTag]);
+
+    const applyBufferedNotices = () => {
+        if (bufferedNotices.length === 0) return;
+        const existingIds = new Set(posts.map((p) => p.id));
+        const merged = [...bufferedNotices.filter((p) => !existingIds.has(p.id)), ...posts];
+        setPosts(merged);
+        setFeedCache(cacheKey, { items: merged });
+        setBufferedNotices([]);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     useEffect(() => {
         if (!selectedNotice) return;
@@ -155,13 +194,35 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
     }, [posts, searchQuery]);
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-2">
+            <NewItemsPill
+                items={bufferedNotices}
+                singular="new announcement"
+                plural="new announcements"
+                onApply={applyBufferedNotices}
+            />
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {[{ id: 'ALL', label: 'All' }, ...ANNOUNCEMENT_TAGS].map((t) => (
+                    <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setActiveTag(t.id)}
+                        className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
+                            activeTag === t.id
+                                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                                : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                    >
+                        {t.label}
+                    </button>
+                ))}
+            </div>
 
             {loading ? (
                 <AnnouncementsSkeleton count={4} />
             ) : error ? (
                 <div className="py-12 text-center space-y-2">
-                    <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">{error}</p>
                     <button
                         type="button"
                         onClick={fetchAnnouncements}
@@ -182,7 +243,7 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
                             <div
                                 key={notice.id}
                                 onClick={() => navigate(`/announcements/${notice.id}`, { state: { notice } })}
-                                className="block py-3 px-2 sm:px-3 space-y-1 border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-100/60 dark:hover:bg-slate-900/50 transition cursor-pointer"
+                                className="block py-2.5 px-2 sm:px-3 space-y-1 hover:bg-slate-100/60 dark:hover:bg-slate-900/50 transition cursor-pointer"
                             >
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                     <div className="flex items-center gap-2">
@@ -203,40 +264,31 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
                                     <time>{formatRelativeTime(issuedAt)}</time>
                                 </div>
 
-                                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                                <h3 className="text-base font-semibold tracking-[-0.011em] text-slate-900 dark:text-slate-100 leading-snug">
                                     {notice.title}
                                 </h3>
 
-                                <div className="space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                    {notice.meta.issuedBy && (
-                                        <p className="truncate">
-                                            Issued by{' '}
-                                            <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                                {notice.meta.issuedBy}
-                                            </span>
-                                        </p>
-                                    )}
-                                    <p className="text-[11px] truncate">
-                                        Posted by{' '}
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                if (notice.authorUsername) navigate(`/@${encodeURIComponent(notice.authorUsername)}`);
-                                                else if (notice.authorId) navigate(`/profile/${notice.authorId}`);
-                                            }}
-                                            className="font-medium text-slate-600 dark:text-slate-300 hover:underline"
-                                        >
-                                            {notice.authorUsername ? `@${notice.authorUsername}` : notice.authorName}
-                                        </button>
+                                {notice.meta.issuedBy && (
+                                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                        Issued by{' '}
+                                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                            {notice.meta.issuedBy}
+                                        </span>
                                     </p>
-                                </div>
+                                )}
 
-                                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
-                                    {notice.content}
-                                </p>
-                                <UrlPreviewCard text={notice.content} />
+                                {(() => {
+                                    const { displayText, previewUrl } = extractUrlsAndTrim(notice.content);
+                                    return (
+                                        <>
+                                            {displayText && renderSafeMarkdown(
+                                                displayText,
+                                                'text-slate-600 dark:text-slate-300 line-clamp-2'
+                                            )}
+                                            <UrlPreviewCard text={notice.content} url={previewUrl} />
+                                        </>
+                                    );
+                                })()}
 
                                 <ActionBar
                                     liked={Boolean(notice.likedByCurrentUser)}
@@ -246,7 +298,7 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
                                     bookmarkCount={(notice.bookmarkCount || 0) + (bookmarkedIds.includes(notice.id) ? 1 : 0)}
                                     shareTitle={notice.title}
                                     shareText={notice.content}
-                                    shareUrl={`${window.location.origin}/announcements/${notice.id}`}
+                                    shareUrl={`${window.location.origin}/announcements/${notice.publicId || notice.id}`}
                                     onToggleLike={() => handleToggleLike(notice)}
                                     onComment={() => navigate(`/posts/${notice.id}/reply`, { state: { post: notice } })}
                                     onToggleBookmark={() => handleToggleBookmark(notice.id)}
@@ -318,9 +370,10 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
                             <time>{formatRelativeTime(selectedNotice.meta.issuedAt)}</time>
                         </div>
 
-                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                            {selectedNotice.content}
-                        </p>
+                        {renderSafeMarkdown(
+                            selectedNotice.content,
+                            'text-slate-700 dark:text-slate-300'
+                        )}
 
                         {selectedNotice.imageUrl && (
                             <a

@@ -6,16 +6,25 @@ import com.utkalcampus.backend.dto.RegisterRequest;
 import com.utkalcampus.backend.entity.EmailVerificationToken;
 import com.utkalcampus.backend.entity.Role;
 import com.utkalcampus.backend.entity.User;
+import com.utkalcampus.backend.entity.UserIdentity;
 import com.utkalcampus.backend.repository.EmailVerificationTokenRepository;
+import com.utkalcampus.backend.repository.UserIdentityRepository;
 import com.utkalcampus.backend.repository.UserRepository;
 import com.utkalcampus.backend.security.JwtService;
 import com.utkalcampus.backend.service.EmailService;
 import jakarta.validation.Valid;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.RequestEntity;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestTemplate;
+
+import java.net.URI;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
@@ -33,20 +42,24 @@ import java.util.Collections;
 public class AuthController {
 
     private final UserRepository userRepository;
+    private final UserIdentityRepository identityRepository;
     private final EmailVerificationTokenRepository tokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final EmailService emailService;
+    private final RestTemplate restTemplate = new RestTemplate();
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     public AuthController(
             UserRepository userRepository,
+            UserIdentityRepository identityRepository,
             EmailVerificationTokenRepository tokenRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             EmailService emailService
     ) {
         this.userRepository = userRepository;
+        this.identityRepository = identityRepository;
         this.tokenRepository = tokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -54,6 +67,12 @@ public class AuthController {
     }
     @Value("${google.client-id}")
     private String googleClientId;
+
+    @Value("${supabase.url:http://127.0.0.1:54321}")
+    private String supabaseUrl;
+
+    @Value("${supabase.publishable-key:}")
+    private String supabasePublishableKey;
 
     @Value("${app.frontend-url:http://localhost:6000}")
     private String frontendUrl;
@@ -83,7 +102,6 @@ public class AuthController {
             String mode = body.getOrDefault("mode", "LOGIN");
             var existingUser = userRepository.findByEmail(email);
 
-            // Find existing student OR auto-register on first Google Sign-In
             if (existingUser.isEmpty() && "LOGIN".equalsIgnoreCase(mode)) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(Map.of("error", "No account found with this Google email. Please register first."));
@@ -95,7 +113,6 @@ public class AuthController {
                         .fullName(baseName)
                         .username(generateUniqueUsername(baseName))
                         .email(email)
-                        .department("Computer Science & Applications")
                         .role(Role.STUDENT)
                         .profileCompleted(false)
                         .build();
@@ -104,7 +121,7 @@ public class AuthController {
 
             String jwt = jwtService.generateToken(user);
             return ResponseEntity.ok(
-                    new AuthResponse(user.getId(), user.getUsername(), jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
+                    new AuthResponse(user.getId(), user.getUsername(), jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted(), user.getProfilePictureUrl())
             );
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -128,7 +145,6 @@ public class AuthController {
                 .email(normalizedEmail)
                 .password(passwordEncoder.encode(req.password()))
                 .passwordLoginEnabled(true)
-                .department(null)
                 .role(Role.STUDENT)
                 .profileCompleted(false)
                 .emailVerified(false)
@@ -181,7 +197,7 @@ public class AuthController {
 
         String jwt = jwtService.generateToken(user);
         return ResponseEntity.ok(
-                new AuthResponse(user.getId(), user.getUsername(), jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
+                new AuthResponse(user.getId(), user.getUsername(), jwt, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted(), user.getProfilePictureUrl())
         );
     }
 
@@ -261,7 +277,113 @@ public class AuthController {
 
         String token = jwtService.generateToken(user);
         return ResponseEntity.ok(
-                new AuthResponse(user.getId(), user.getUsername(), token, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted())
+                new AuthResponse(user.getId(), user.getUsername(), token, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted(), user.getProfilePictureUrl())
+        );
+    }
+
+    @PostMapping("/supabase")
+    @Transactional
+    public ResponseEntity<?> supabaseSession(@RequestBody Map<String, String> body) {
+        String accessToken = body != null ? body.get("accessToken") : null;
+        if (accessToken == null || accessToken.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("code", "AUTH_INVALID", "message", "Couldn't sign you in. Please try again."));
+        }
+
+        Map<String, Object> supaUser;
+        try {
+            String baseUrl = supabaseUrl.endsWith("/")
+                    ? supabaseUrl.substring(0, supabaseUrl.length() - 1)
+                    : supabaseUrl;
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(accessToken.trim());
+            if (supabasePublishableKey != null && !supabasePublishableKey.isBlank()) {
+                headers.set("apikey", supabasePublishableKey.trim());
+            }
+            RequestEntity<Void> req = new RequestEntity<>(headers, HttpMethod.GET, URI.create(baseUrl + "/auth/v1/user"));
+            var resp = restTemplate.exchange(req, new ParameterizedTypeReference<Map<String, Object>>() {});
+            supaUser = resp.getBody();
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("code", "AUTH_INVALID", "message", "Couldn't sign you in. Please try again."));
+        }
+
+        if (supaUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("code", "AUTH_INVALID", "message", "Couldn't sign you in. Please try again."));
+        }
+
+        Object rawEmail = supaUser.get("email");
+        Object emailConfirmed = supaUser.get("email_confirmed_at");
+        Object confirmed = supaUser.get("confirmed_at");
+        if (rawEmail == null || rawEmail.toString().isBlank() || (emailConfirmed == null && confirmed == null)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("code", "AUTH_INVALID", "message", "Couldn't sign you in. Please try again."));
+        }
+
+        String normalizedEmail = rawEmail.toString().trim().toLowerCase();
+        String subject = supaUser.get("id") != null ? supaUser.get("id").toString() : normalizedEmail;
+        String provider = "supabase";
+        Object appMetaObj = supaUser.get("app_metadata");
+        if (appMetaObj instanceof Map<?, ?> appMeta && appMeta.get("provider") != null) {
+            provider = appMeta.get("provider").toString().trim().toLowerCase();
+        }
+
+        String displayName = normalizedEmail.split("@")[0];
+        String avatarUrl = null;
+        Object userMetaObj = supaUser.get("user_metadata");
+        if (userMetaObj instanceof Map<?, ?> userMeta) {
+            Object fullName = userMeta.get("full_name");
+            Object name = userMeta.get("name");
+            Object pic = userMeta.get("avatar_url") != null ? userMeta.get("avatar_url") : userMeta.get("picture");
+            if (fullName != null && !fullName.toString().isBlank()) {
+                displayName = fullName.toString().trim();
+            } else if (name != null && !name.toString().isBlank()) {
+                displayName = name.toString().trim();
+            }
+            if (pic != null && !pic.toString().isBlank()) {
+                avatarUrl = pic.toString().trim();
+            }
+        }
+
+        User user;
+        var identityOpt = identityRepository.findByProviderAndProviderSubject(provider, subject);
+        if (identityOpt.isPresent()) {
+            user = identityOpt.get().getUser();
+        } else {
+            var existingOpt = userRepository.findByEmail(normalizedEmail);
+            if (existingOpt.isPresent()) {
+                user = existingOpt.get();
+                if (!user.isEmailVerified()) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(Map.of("code", "ACCESS_DENIED", "message", "You don't have access to this."));
+                }
+            } else {
+                user = User.builder()
+                        .fullName(displayName)
+                        .username(generateUniqueUsername(displayName))
+                        .email(normalizedEmail)
+                        .role(Role.STUDENT)
+                        .profileCompleted(false)
+                        .emailVerified(true)
+                        .passwordLoginEnabled(false)
+                        .profilePictureUrl(avatarUrl)
+                        .build();
+                userRepository.save(user);
+            }
+            if (identityRepository.findByUserIdAndProvider(user.getId(), provider).isEmpty()) {
+                identityRepository.save(UserIdentity.builder()
+                        .user(user)
+                        .provider(provider)
+                        .providerSubject(subject)
+                        .email(normalizedEmail)
+                        .build());
+            }
+        }
+
+        String token = jwtService.generateToken(user);
+        return ResponseEntity.ok(
+                new AuthResponse(user.getId(), user.getUsername(), token, user.getEmail(), user.getFullName(), user.getRole().name(), user.isProfileCompleted(), user.getProfilePictureUrl())
         );
     }
 }

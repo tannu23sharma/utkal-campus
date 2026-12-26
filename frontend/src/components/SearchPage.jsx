@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ConfirmModal from './ConfirmModal';
+import { useToast } from '../context/ToastContext';
 import api from '../api/axios';
 import PostCard from './PostCard';
 import ResourceCard from './ResourceCard';
@@ -15,19 +16,18 @@ const EXPLORE_TABS = [
 ];
 
 export default function SearchPage() {
+    const toast = useToast();
     const [query, setQuery] = useState('');
     const [activeTab, setActiveTab] = useState('FOR_YOU');
     const [visibility, setVisibility] = useState('GLOBAL');
     const [posts, setPosts] = useState([]);
     const [resources, setResources] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
 
     const currentTab = EXPLORE_TABS.find((t) => t.value === activeTab) || EXPLORE_TABS[0];
 
     const fetchResults = async () => {
         setLoading(true);
-        setError('');
         try {
             const q = query.trim();
             if (activeTab === 'RESOURCES') {
@@ -54,7 +54,7 @@ export default function SearchPage() {
                 setResources(resData);
             }
         } catch (err) {
-            setError(err.response?.data?.message || 'Failed to load search results.');
+            toast.error(err.response?.data?.message || 'Failed to load search results.');
         } finally {
             setLoading(false);
         }
@@ -84,8 +84,9 @@ export default function SearchPage() {
         try {
             const { data } = await api.patch(`/posts/${postId}/resolve`);
             setPosts((prev) => prev.map((p) => (p.id === postId ? data : p)));
+            toast.success('Marked as resolved.');
         } catch (err) {
-            alert(err.response?.data?.message || 'Could not mark as resolved.');
+            toast.error(err.response?.data?.message || 'Could not mark as resolved.');
         }
     };
 
@@ -103,11 +104,15 @@ export default function SearchPage() {
             if (pendingDelete.type === 'post') {
                 await api.delete(`/posts/${pendingDelete.id}`);
                 setPosts((prev) => prev.filter((p) => p.id !== pendingDelete.id));
+                toast.success('Post deleted.');
             } else {
                 await api.delete(`/resources/${pendingDelete.id}`);
                 setResources((prev) => prev.filter((r) => r.id !== pendingDelete.id));
+                toast.success('Document deleted.');
             }
             setPendingDelete(null);
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Could not delete item.');
         } finally {
             setDeleting(false);
         }
@@ -137,12 +142,6 @@ export default function SearchPage() {
             </div>
 
             {/* Results */}
-            {error && (
-                <div className="p-4 bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 text-sm rounded-xl">
-                    {error}
-                </div>
-            )}
-
             {loading ? (
                 activeTab === 'RESOURCES' ? <ResourcesSkeleton count={5} /> : <PostListSkeleton count={4} />
             ) : posts.length === 0 && resources.length === 0 ? (

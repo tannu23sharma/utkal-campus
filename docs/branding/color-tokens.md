@@ -3,9 +3,9 @@
 Utkal uses a two-tier token architecture: **primitive palette values** mapped to **semantic tokens** (`--bg-*`, `--fg-*`, `--accent-*`, `--border-hairline`) in `frontend/src/index.css`.
 
 ## Strict 3-Accent Palette
-1. **Primary (`--accent-primary`):** Indigo (`#4f46e5` Light / `#818cf8` Dark) — primary actions, active tabs, links, active bookmarks.
-2. **Secondary (`--accent-secondary`):** Rose (`#e11d48` Light / `#fb7185` Dark) — active likes, destructive confirmations.
-3. **Tertiary (`--accent-tertiary`):** Emerald (`#059669` Light / `#34d399` Dark) — resolved/success states.
+1. **Primary (`--accent-primary`):** Indigo (`#4f46e5` Light / `#818cf8` Dark): primary actions, active tabs, links, active bookmarks.
+2. **Secondary (`--accent-secondary`):** Rose (`#e11d48` Light / `#fb7185` Dark): active likes, destructive confirmations.
+3. **Tertiary (`--accent-tertiary`):** Emerald (`#059669` Light / `#34d399` Dark): resolved/success states.
 
 ## Semantic Tokens
 | Token | Light Mode | Dark Mode | Usage |

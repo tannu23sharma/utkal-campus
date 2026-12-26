@@ -4,15 +4,24 @@ import ConfirmModal from './ConfirmModal';
 import api from '../api/axios';
 import PostCard from './PostCard';
 import { PostListSkeleton } from './Skeletons';
+import NewItemsPill from './NewItemsPill';
+import { getFeedCache, setFeedCache } from '../utils/feedCache';
+import { useToast } from '../context/ToastContext';
+import { compressForUpload } from '../utils/compressUpload';
 
 export default function CampusFeed({ searchQuery = '', categoryFilter = null }) {
     const navigate = useNavigate();
+    const toast = useToast();
     const [visibility, setVisibility] = useState('GLOBAL');
-    const [category, setCategory] = useState('');
+    const [category] = useState('');
+    const cacheKey = `${categoryFilter === 'LOST_AND_FOUND' ? 'lost-found' : 'posts'}:${visibility}`;
+    const initialCached = getFeedCache(cacheKey);
 
-    const [posts, setPosts] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
+    const [posts, setPosts] = useState(() => initialCached?.items || []);
+    const [bufferedPosts, setBufferedPosts] = useState([]);
+    const [loading, setLoading] = useState(() => !initialCached?.items);
+    const postsRef = useRef(posts);
+    postsRef.current = posts;
 
     // Composer state
     const [showComposer, setShowComposer] = useState(false);
@@ -24,32 +33,79 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
     const [imageFile, setImageFile] = useState(null);
     const [submitting, setSubmitting] = useState(false);
 
-    const fetchPosts = async () => {
-        setLoading(true);
-        setError('');
+    const fetchPosts = async ({ background = false } = {}) => {
+        const cached = getFeedCache(cacheKey);
+        if (!background && !cached?.items) {
+            setLoading(true);
+        }
         try {
             const params = {
                 visibility,
                 category: categoryFilter === 'LOST_AND_FOUND' ? 'LOST_AND_FOUND' : 'QUESTION',
             };
             const { data } = await api.get('/posts', { params });
-            setPosts(data);
+            const list = Array.isArray(data) ? data : [];
+            const current = postsRef.current;
+
+            if (background && current.length > 0) {
+                const existingIds = new Set(current.map((p) => p.id));
+                const newer = list.filter((p) => !existingIds.has(p.id));
+                if (newer.length > 0) {
+                    setBufferedPosts((prev) => {
+                        const prevIds = new Set(prev.map((p) => p.id));
+                        return [...newer.filter((p) => !prevIds.has(p.id)), ...prev];
+                    });
+                }
+            } else {
+                setPosts(list);
+                setFeedCache(cacheKey, { items: list });
+                setBufferedPosts([]);
+            }
         } catch (err) {
-            setError(err.response?.data?.message || 'Failed to load feed.');
+            if (postsRef.current.length === 0) {
+                toast.error(err.response?.data?.message || 'Failed to load feed.');
+            }
         } finally {
             setLoading(false);
         }
     };
 
     useEffect(() => {
-        const timer = setTimeout(() => fetchPosts(), 250);
-        return () => clearTimeout(timer);
-    }, [visibility, category]);
+        const cached = getFeedCache(cacheKey);
+        if (cached?.items) {
+            setPosts(cached.items);
+            setLoading(false);
+            setBufferedPosts([]);
+            fetchPosts({ background: true });
+        } else {
+            setPosts([]);
+            setBufferedPosts([]);
+            fetchPosts({ background: false });
+        }
+    }, [cacheKey]);
+
+    useEffect(() => {
+        const timer = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchPosts({ background: true });
+            }
+        }, 20000);
+        return () => clearInterval(timer);
+    }, [cacheKey]);
+
+    const applyBufferedPosts = () => {
+        if (bufferedPosts.length === 0) return;
+        const existingIds = new Set(posts.map((p) => p.id));
+        const merged = [...bufferedPosts.filter((p) => !existingIds.has(p.id)), ...posts];
+        setPosts(merged);
+        setFeedCache(cacheKey, { items: merged });
+        setBufferedPosts([]);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     const handleCreatePost = async (e) => {
         e.preventDefault();
         setSubmitting(true);
-        setError('');
         try {
             const formData = new FormData();
             formData.append('title', title);
@@ -58,7 +114,8 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
             formData.append('visibility', postVisibility);
             formData.append('anonymous', anonymous);
             if (imageFile) {
-                formData.append('image', imageFile);
+                const preparedImage = await compressForUpload(imageFile);
+                formData.append('image', preparedImage);
             }
 
             await api.post('/posts', formData);
@@ -73,7 +130,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
                 fetchPosts();
             }
         } catch (err) {
-            setError(err.response?.data?.message || 'Could not create post.');
+            toast.error(err.response?.data?.message || 'Could not create post.');
         } finally {
             setSubmitting(false);
         }
@@ -98,8 +155,9 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
         try {
             const { data } = await api.patch(`/posts/${postId}/resolve`);
             setPosts((prev) => prev.map((p) => (p.id === postId ? data : p)));
+            toast.success('Marked as resolved.');
         } catch (err) {
-            alert(err.response?.data?.message || 'Could not mark as resolved.');
+            toast.error(err.response?.data?.message || 'Could not mark as resolved.');
         }
     };
 
@@ -138,21 +196,23 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
             await api.delete(`/posts/${pendingDeletePostId}`);
             setPosts((prev) => prev.filter((p) => p.id !== pendingDeletePostId));
             setPendingDeletePostId(null);
+            toast.success('Post deleted.');
         } catch (err) {
-            setError(err.response?.data?.message || 'Could not delete post.');
+            const msg = err.response?.data?.message || 'Could not delete post.';
+            toast.error(msg);
             setPendingDeletePostId(null);
         } finally {
             setDeleting(false);
         }
     };
     return (
-        <div className="space-y-6">
-            {error && (
-                <div className="p-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
-                    {error}
-                </div>
-            )}
-
+        <div className="space-y-2">
+            <NewItemsPill
+                items={bufferedPosts}
+                singular={categoryFilter === 'LOST_AND_FOUND' ? 'new item' : 'new post'}
+                plural={categoryFilter === 'LOST_AND_FOUND' ? 'new items' : 'new posts'}
+                onApply={applyBufferedPosts}
+            />
             {/* Post List */}
             {loading ? (
                 <PostListSkeleton count={4} />
@@ -174,7 +234,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
                     No posts found matching your filters.
                 </div>
             ) : (
-                <div className="space-y-4">
+                <div>
                     {posts
                         .filter((p) => {
                             if (categoryFilter === 'LOST_AND_FOUND') {

@@ -7,6 +7,8 @@ import PostCard from './PostCard';
 import ResourceCard from './ResourceCard';
 import ConfirmModal from './ConfirmModal';
 import { ProfileSkeleton } from './Skeletons';
+import Avatar from './Avatar';
+import { DEFAULT_OG, useOgMeta } from '../utils/ogMeta';
 
 const ImageGalleryModal = lazy(() => import('./ImageGalleryModal'));
 
@@ -14,12 +16,25 @@ export default function UserProfile() {
     const navigate = useNavigate();
     const { userId, username } = useParams();
     const cleanUsername = username ? (username.startsWith('@') ? username.slice(1) : username) : null;
-    const goBack = useSmartBack('/#posts');
+    const goBack = useSmartBack('/posts');
     const [myUserId, setMyUserId] = useState(() => {
         const stored = JSON.parse(localStorage.getItem('user') || '{}');
         return stored.id || null;
     });
     const [profile, setProfile] = useState(null);
+    useOgMeta(
+        profile?.username && profile?.fullName
+            ? {
+                  title: `${profile.fullName} (@${profile.username})`,
+                  description:
+                      [profile.course, profile.department].filter(Boolean).join(' · ') ||
+                      'Student profile on Utkal Campus.',
+                  image: `/api/og/image/profile/${encodeURIComponent(profile.username)}.png`,
+                  type: 'profile',
+                  tabTitle: 'Profile',
+              }
+            : DEFAULT_OG
+    );
     const [bookmarkedPosts, setBookmarkedPosts] = useState([]);
     const [activityPosts, setActivityPosts] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -97,16 +112,28 @@ export default function UserProfile() {
                 }).catch(() => {});
             }
 
-            const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
-            if (!userId && !cleanUsername && savedIds.length > 0) {
-                const { data: allPosts } = await api.get('/posts', { params: { visibility: 'GLOBAL' } });
-                setBookmarkedPosts(allPosts.filter((p) => savedIds.includes(p.id)));
+            const isViewingSelf =
+                (!userId && !cleanUsername) ||
+                (Boolean(myUserId) && Boolean(data?.id) && String(myUserId) === String(data.id));
+
+            if (isViewingSelf) {
+                const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
+                if (savedIds.length > 0) {
+                    const { data: allPosts } = await api.get('/posts', { params: { visibility: 'GLOBAL' } });
+                    setBookmarkedPosts(allPosts.filter((p) => savedIds.includes(p.id)));
+                } else {
+                    setBookmarkedPosts([]);
+                }
+
+                const { data: actData } = await api.get('/me/activity');
+                setActivityPosts(Array.isArray(actData) ? actData : []);
             } else {
                 setBookmarkedPosts([]);
+                setActivityPosts([]);
+                setActiveSection((prev) =>
+                    prev === 'BOOKMARKS' || prev === 'ACTIVITIES' ? 'POSTS' : prev
+                );
             }
-
-            const { data: actData } = await api.get('/profile/activity');
-            setActivityPosts(Array.isArray(actData) ? actData : []);
         } catch (err) {
             setError(err?.response?.status === 404 ? 'User not found.' : 'Failed to load profile.');
         } finally {
@@ -236,7 +263,7 @@ export default function UserProfile() {
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
-                            (userId || cleanUsername) ? goBack() : navigate('/#posts', { replace: true });
+                            (userId || cleanUsername) ? goBack() : navigate('/posts', { replace: true });
                         }}
                         aria-label="Back"
                         className="absolute top-3 left-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
@@ -266,7 +293,7 @@ export default function UserProfile() {
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
-                            (userId || cleanUsername) ? goBack() : navigate('/#posts', { replace: true });
+                            (userId || cleanUsername) ? goBack() : navigate('/posts', { replace: true });
                         }}
                         aria-label="Back"
                         className="absolute top-3 left-3 p-2 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-sm transition"
@@ -293,22 +320,17 @@ export default function UserProfile() {
                                 isOwnProfile ? 'focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer' : ''
                             }`}
                         >
-                            {displayedAvatar &&
-                            !avatarFailed &&
-                            (!isOwnProfile ||
-                                JSON.parse(localStorage.getItem('userPrivacy') || '{}').showPhoto !== false) ? (
-                                <img
-                                    src={displayedAvatar}
-                                    alt={profile.fullName}
-                                    referrerPolicy="no-referrer"
-                                    onError={() => setAvatarFailed(true)}
-                                    className="w-20 h-20 rounded-full object-cover border-4 border-slate-50 dark:border-slate-950"
-                                />
-                            ) : (
-                                <div className="w-20 h-20 rounded-full bg-indigo-100 dark:bg-indigo-950 border-4 border-slate-50 dark:border-slate-950 flex items-center justify-center text-2xl font-bold text-indigo-700 dark:text-indigo-300">
-                                    {(profile.fullName || 'S').charAt(0).toUpperCase()}
-                                </div>
-                            )}
+                            <Avatar
+                                src={
+                                    !isOwnProfile ||
+                                    JSON.parse(localStorage.getItem('userPrivacy') || '{}').showPhoto !== false
+                                        ? displayedAvatar
+                                        : ''
+                                }
+                                name={profile.fullName}
+                                fallback="S"
+                                sizeClass="w-20 h-20 text-2xl font-bold border-4 border-slate-50 dark:border-slate-950"
+                            />
                         </div>
                     </div>
                     {isOwnProfile && (
@@ -353,12 +375,16 @@ export default function UserProfile() {
             </div>
 
             {/* Sub-Tabs */}
-            <div className="grid grid-cols-4 border-b border-slate-200 dark:border-slate-800">
+            <div className={`grid border-b border-slate-200 dark:border-slate-800 ${isOwnProfile ? 'grid-cols-4' : 'grid-cols-2'}`}>
                 {[
                     { key: 'POSTS', label: 'Posts' },
                     { key: 'UPLOADS', label: 'Uploads' },
-                    { key: 'BOOKMARKS', label: 'Bookmarks' },
-                    { key: 'ACTIVITIES', label: 'Activities' },
+                    ...(isOwnProfile
+                        ? [
+                              { key: 'BOOKMARKS', label: 'Bookmarks' },
+                              { key: 'ACTIVITIES', label: 'Activities' },
+                          ]
+                        : []),
                 ].map((tab) => (
                     <button
                         key={tab.key}
@@ -379,10 +405,10 @@ export default function UserProfile() {
             {activeSection === 'POSTS' ? (
                 profile.myPosts.length === 0 ? (
                     <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
-                        You haven&apos;t created any posts yet.
+                        {isOwnProfile ? "You haven't created any posts yet." : 'No posts yet.'}
                     </div>
                 ) : (
-                    <div className="space-y-4">
+                    <div>
                         {profile.myPosts.map((post) => (
                             <PostCard
                                 key={post.id}
@@ -408,7 +434,7 @@ export default function UserProfile() {
                         ))}
                     </div>
                 )
-            ) : activeSection === 'ACTIVITIES' ? (
+            ) : isOwnProfile && activeSection === 'ACTIVITIES' ? (
                 activityPosts.length === 0 ? (
                     <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                         No activity yet.
@@ -416,7 +442,7 @@ export default function UserProfile() {
                 ) : (
                     <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                         {activityPosts.map((act) => (
-                            <div key={act.id} className="py-4 px-3 space-y-0">
+                            <div key={act.id} className="py-2.5 px-3 space-y-0">
                                 {/* 1. Main Post */}
                                 {act.post ? (
                                     <div
@@ -424,16 +450,15 @@ export default function UserProfile() {
                                         className="flex gap-3 cursor-pointer"
                                     >
                                         <div className="flex flex-col items-center shrink-0">
-                                            <button
-                                                type="button"
+                                            <Avatar
+                                                src={act.post.authorAvatarUrl}
+                                                name={act.post.authorName}
+                                                sizeClass="w-8 h-8 text-xs font-semibold"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     if (act.post.authorId) navigate(`/profile/${act.post.authorId}`);
                                                 }}
-                                                className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center"
-                                            >
-                                                {(act.post.authorName || 'U').charAt(0).toUpperCase()}
-                                            </button>
+                                            />
                                             <div className="w-px flex-1 bg-slate-200 dark:bg-slate-800 my-1 min-h-[14px]" />
                                         </div>
                                         <div className="min-w-0 flex-1 pb-2">
@@ -463,16 +488,15 @@ export default function UserProfile() {
                                         className="flex gap-3 cursor-pointer"
                                     >
                                         <div className="flex flex-col items-center shrink-0">
-                                            <button
-                                                type="button"
+                                            <Avatar
+                                                src={act.parentComment.authorAvatarUrl}
+                                                name={act.parentComment.authorName}
+                                                sizeClass="w-8 h-8 text-xs font-semibold"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     if (act.parentComment.authorId) navigate(`/profile/${act.parentComment.authorId}`);
                                                 }}
-                                                className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center"
-                                            >
-                                                {(act.parentComment.authorName || 'U').charAt(0).toUpperCase()}
-                                            </button>
+                                            />
                                             <div className="w-px flex-1 bg-slate-200 dark:bg-slate-800 my-1 min-h-[14px]" />
                                         </div>
                                         <div className="min-w-0 flex-1 pb-2">
@@ -498,16 +522,15 @@ export default function UserProfile() {
                                     onClick={() => act.post && navigate(`/posts/${act.post.id}#comment-${act.id}`)}
                                     className="flex gap-3 cursor-pointer"
                                 >
-                                    <button
-                                        type="button"
+                                    <Avatar
+                                        src={act.authorAvatarUrl}
+                                        name={act.authorName}
+                                        sizeClass="w-8 h-8 text-xs font-bold"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             if (act.authorId) navigate(`/profile/${act.authorId}`);
                                         }}
-                                        className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0"
-                                    >
-                                        {(act.authorName || 'U').charAt(0).toUpperCase()}
-                                    </button>
+                                    />
                                     <div className="min-w-0 flex-1">
                                         <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                             {act.authorName}
@@ -526,7 +549,7 @@ export default function UserProfile() {
                         ))}
                     </div>
                 )
-            ) : activeSection === 'BOOKMARKS' ? (
+            ) : isOwnProfile && activeSection === 'BOOKMARKS' ? (
                 bookmarkedPosts.length === 0 ? (
                     <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                         No bookmarked posts yet.

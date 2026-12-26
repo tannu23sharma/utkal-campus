@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AltArrowLeftLinearIcon } from '@solar-icons/react';
 import api from '../api/axios';
 import { FloatingInput } from '../components/FloatingField';
 import OAuthButtons from '../components/OAuthButtons';
 import { useAuthKeyboardFocus } from '../utils/useAuthKeyboardFocus';
+import { useToast } from '../context/ToastContext';
 
 export default function Register() {
+    const toast = useToast();
     const [step, setStep] = useState(1);
     const [form, setForm] = useState({
         fullName: '',
@@ -14,24 +16,29 @@ export default function Register() {
         password: '',
         confirmPassword: '',
     });
-    const [error, setError] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [pendingEmail, setPendingEmail] = useState('');
-    const [resendStatus, setResendStatus] = useState('');
     const [resending, setResending] = useState(false);
     const { hideBelowButton, inputFocusProps, submitButtonProps } = useAuthKeyboardFocus();
 
+    useEffect(() => {
+        const prev = document.title;
+        document.title = 'Sign up';
+        return () => {
+            document.title = prev;
+        };
+    }, []);
+
     const handleStep1 = (e) => {
         e.preventDefault();
-        setError('');
         const name = form.fullName.trim();
         const email = form.email.trim();
         if (!name) {
-            setError('Please enter your full name.');
+            toast.error('Please enter your full name.');
             return;
         }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            setError('Please enter a valid email address.');
+            toast.error('Please enter a valid email address.');
             return;
         }
         setStep(2);
@@ -40,13 +47,12 @@ export default function Register() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (submitting) return;
-        setError('');
         if (form.password.length < 8) {
-            setError('Password must be at least 8 characters.');
+            toast.error('Password must be at least 8 characters.');
             return;
         }
         if (form.password !== form.confirmPassword) {
-            setError('Passwords do not match.');
+            toast.error('Passwords do not match.');
             return;
         }
         setSubmitting(true);
@@ -58,7 +64,7 @@ export default function Register() {
             });
             setPendingEmail(data?.email || form.email.trim().toLowerCase());
         } catch (err) {
-            setError(err.response?.data?.error || 'Registration failed. Check all fields.');
+            toast.error(err.response?.data?.error || 'Registration failed. Check all fields.');
         } finally {
             setSubmitting(false);
         }
@@ -67,12 +73,11 @@ export default function Register() {
     const handleResend = async () => {
         if (!pendingEmail || resending) return;
         setResending(true);
-        setResendStatus('');
         try {
             const { data } = await api.post('/auth/resend-confirmation', { email: pendingEmail });
-            setResendStatus(data?.message || 'Confirmation email sent.');
+            toast.success(data?.message || 'Confirmation email sent.');
         } catch (err) {
-            setResendStatus(err.response?.data?.error || 'Could not resend confirmation email.');
+            toast.error(err.response?.data?.error || 'Could not resend confirmation email.');
         } finally {
             setResending(false);
         }
@@ -97,12 +102,6 @@ export default function Register() {
                             . Confirm your email to activate your account.
                         </p>
                     </div>
-
-                    {resendStatus && (
-                        <div className="p-3 text-sm bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-lg">
-                            {resendStatus}
-                        </div>
-                    )}
 
                     <button
                         type="button"
@@ -131,10 +130,7 @@ export default function Register() {
                     {step === 2 && (
                         <button
                             type="button"
-                            onClick={() => {
-                                setError('');
-                                setStep(1);
-                            }}
+                            onClick={() => setStep(1)}
                             aria-label="Back to step 1"
                             className="mt-0.5 -ml-2 w-8 h-8 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
                         >
@@ -152,12 +148,6 @@ export default function Register() {
                         )}
                     </div>
                 </div>
-
-                {error && (
-                    <div className="mt-3 p-2.5 text-xs sm:text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 rounded-lg">
-                        {error}
-                    </div>
-                )}
 
                 {step === 1 ? (
                     <>
@@ -194,8 +184,8 @@ export default function Register() {
                         </form>
 
                         {!hideBelowButton && (
-                            <div className="mt-3 flex flex-col items-center">
-                                <div className="w-full flex items-center gap-3 my-2.5 text-xs text-slate-400">
+                            <div className="mt-2 flex flex-col items-center">
+                                <div className="w-full flex items-center gap-3 my-1.5 text-xs text-slate-400">
                                     <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
                                     <span className="whitespace-nowrap">or continue with</span>
                                     <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />

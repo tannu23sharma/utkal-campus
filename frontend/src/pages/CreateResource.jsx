@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     AltArrowLeftLinearIcon,
@@ -7,58 +7,175 @@ import {
     UploadLinearIcon,
 } from '@solar-icons/react';
 import api from '../api/axios';
-import DepartmentSelect from '../components/DepartmentSelect';
+import CourseSelect from '../components/CourseSelect';
 import { FloatingInput, FloatingSelect } from '../components/FloatingField';
-import { SEMESTERS } from '../constants/departments';
 import { useSmartBack } from '../utils/useSmartBack';
+import { useToast } from '../context/ToastContext';
+import { compressForUpload } from '../utils/compressUpload';
+import { clearFeedCache } from '../utils/feedCache';
+
+const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 const RESOURCE_TYPES = [
     { value: 'NOTES', label: 'Notes' },
     { value: 'PYQ', label: 'PYQ' },
     { value: 'SYLLABUS', label: 'Syllabus' },
-    { value: 'SLIDES', label: 'Slides' },
-    { value: 'BOOK', label: 'Book' },
-    { value: 'OTHER', label: 'Other' },
 ];
 
 export default function CreateResource() {
     const navigate = useNavigate();
-    const goBack = useSmartBack('/#resources');
+    const goBack = useSmartBack('/resources');
+    const toast = useToast();
 
     const [title, setTitle] = useState('');
     const [subjectName, setSubjectName] = useState('');
-    const [department, setDepartment] = useState('Computer Science & Applications');
+    const [course, setCourse] = useState('');
+    const [courseId, setCourseId] = useState(null);
     const [resourceType, setResourceType] = useState('NOTES');
     const [semester, setSemester] = useState('1');
     const [academicYear, setAcademicYear] = useState(String(new Date().getFullYear()));
     const [file, setFile] = useState(null);
+    const [preparedFile, setPreparedFile] = useState(null);
+    const [isPreparingFile, setIsPreparingFile] = useState(false);
+    const [previewUrl, setPreviewUrl] = useState('');
+    const [pageCount, setPageCount] = useState(null);
     const [uploading, setUploading] = useState(false);
-    const [error, setError] = useState('');
+    const abortRef = useRef(null);
 
-    const canPublish = Boolean(title.trim() && subjectName.trim() && file && !uploading);
+    useEffect(() => {
+        return () => {
+            abortRef.current?.abort();
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!file) {
+            setPreparedFile(null);
+            setIsPreparingFile(false);
+            setPreviewUrl('');
+            setPageCount(null);
+            return;
+        }
+
+        let cancelled = false;
+        let objectUrl = '';
+        setIsPreparingFile(true);
+        setPreparedFile(null);
+        setPreviewUrl('');
+        setPageCount(null);
+
+        (async () => {
+            try {
+                const readyFile = await compressForUpload(file);
+                if (cancelled) return;
+                setPreparedFile(readyFile || file);
+
+                const target = readyFile || file;
+                const isPdf =
+                    target.type === 'application/pdf' ||
+                    (target.name || '').toLowerCase().endsWith('.pdf');
+                const isImg = (target.type || '').startsWith('image/');
+
+                if (isImg) {
+                    objectUrl = URL.createObjectURL(target);
+                    if (!cancelled) {
+                        setPreviewUrl(objectUrl);
+                        setPageCount(null);
+                    }
+                } else if (isPdf) {
+                    try {
+                        const pdfjs = await import('pdfjs-dist');
+                        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+                            'pdfjs-dist/build/pdf.worker.min.mjs',
+                            import.meta.url
+                        ).toString();
+                        const buf = await target.arrayBuffer();
+                        const pdf = await pdfjs.getDocument({ data: buf }).promise;
+                        if (cancelled) return;
+                        setPageCount(pdf.numPages || null);
+                        const page = await pdf.getPage(1);
+                        const baseViewport = page.getViewport({ scale: 1 });
+                        const scale = Math.min(2, 640 / Math.max(1, baseViewport.width));
+                        const viewport = page.getViewport({ scale });
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.round(viewport.width);
+                        canvas.height = Math.round(viewport.height);
+                        const ctx = canvas.getContext('2d');
+                        if (ctx) {
+                            await page.render({ canvasContext: ctx, viewport }).promise;
+                            if (!cancelled) {
+                                setPreviewUrl(canvas.toDataURL('image/png'));
+                            }
+                        }
+                    } catch {
+                        if (!cancelled) {
+                            setPreviewUrl('');
+                            setPageCount(null);
+                        }
+                    }
+                }
+            } catch {
+                if (!cancelled) {
+                    setPreparedFile(file);
+                }
+            } finally {
+                if (!cancelled) {
+                    setIsPreparingFile(false);
+                }
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [file]);
+
+    const canPublish = Boolean(
+        title.trim() &&
+            subjectName.trim() &&
+            courseId &&
+            file &&
+            preparedFile &&
+            !isPreparingFile &&
+            !uploading
+    );
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!canPublish) return;
         setUploading(true);
-        setError('');
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const timeoutId = setTimeout(() => controller.abort(), 45000);
         try {
             const formData = new FormData();
-            formData.append('file', file);
+            formData.append('file', preparedFile);
             formData.append('title', title.trim());
-            formData.append('department', department);
+            formData.append('courseId', String(courseId));
             formData.append('subjectName', subjectName.trim());
-            formData.append('resourceType', resourceType);
+            formData.append('type', resourceType);
             formData.append('semester', semester);
             formData.append('academicYear', academicYear.trim() || String(new Date().getFullYear()));
 
             await api.post('/resources', formData, {
-                headers: { 'Content-Type': 'multipart/form-data' },
+                signal: controller.signal,
+                timeout: 45000,
             });
-            navigate('/', { replace: true });
+            clearFeedCache();
+            toast.success('Resource published.');
+            navigate('/resources', { replace: true });
         } catch (err) {
-            setError(err.response?.data?.error || 'Upload failed. Please try again.');
+            toast.error(
+                err.safeError?.message ||
+                    err.response?.data?.message ||
+                    'Something went wrong. Please try again.'
+            );
         } finally {
+            clearTimeout(timeoutId);
+            if (abortRef.current === controller) {
+                abortRef.current = null;
+            }
             setUploading(false);
         }
     };
@@ -93,60 +210,6 @@ export default function CreateResource() {
                 </header>
 
                 <div className="px-4 py-4 space-y-5">
-                    {error && (
-                        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950 text-xs text-rose-600 dark:text-rose-400">
-                            {error}
-                        </div>
-                    )}
-
-                    {/* 1. File Attachment Block */}
-                    <div>
-                        <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                            File
-                        </label>
-                        {file ? (
-                            <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900">
-                                <div className="flex items-center gap-3 min-w-0">
-                                    <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                                        <DocumentLinearIcon className="w-5 h-5" />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                                            {file.name}
-                                        </p>
-                                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                            {(file.size / (1024 * 1024)).toFixed(2)} MB
-                                        </p>
-                                    </div>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setFile(null)}
-                                    aria-label="Remove file"
-                                    className="w-9 h-9 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition shrink-0"
-                                >
-                                    <TrashBinTrashLinearIcon className="w-4 h-4" />
-                                </button>
-                            </div>
-                        ) : (
-                            <label className="flex flex-col items-center justify-center gap-2 py-8 px-4 rounded-2xl bg-slate-100/80 dark:bg-slate-900/80 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 cursor-pointer transition">
-                                <UploadLinearIcon className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
-                                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                                    Tap to choose a PDF, document, or image
-                                </span>
-                                <input
-                                    type="file"
-                                    accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp"
-                                    onChange={(e) => setFile(e.target.files?.[0] || null)}
-                                    className="hidden"
-                                />
-                            </label>
-                        )}
-                    </div>
-
-                    <div className="h-px bg-slate-200/70 dark:bg-slate-800/70" />
-
-                    {/* 2. Core Details */}
                     <div className="space-y-4">
                         <FloatingInput
                             id="res-title"
@@ -159,7 +222,7 @@ export default function CreateResource() {
 
                         <FloatingInput
                             id="res-subject"
-                            label="Subject / Course"
+                            label="Subject"
                             type="text"
                             required
                             value={subjectName}
@@ -169,24 +232,17 @@ export default function CreateResource() {
 
                     <div className="h-px bg-slate-200/70 dark:bg-slate-800/70" />
 
-                    {/* 3. Academic Classification */}
                     <div className="space-y-4">
-                        <div className="relative">
-                            <DepartmentSelect
-                                value={department}
-                                onChange={(e) => setDepartment(e.target.value)}
-                                className="w-full rounded-xl bg-white dark:bg-slate-900 px-3.5 pt-5 pb-2 text-sm text-slate-900 dark:text-slate-100"
-                            />
-                            <label
-                                className={`pointer-events-none absolute left-3.5 transition-all duration-150 ${
-                                    department
-                                        ? 'top-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400'
-                                        : 'top-3.5 text-sm font-normal text-slate-400'
-                                }`}
-                            >
-                                Department
-                            </label>
-                        </div>
+                        <CourseSelect
+                            id="res-course"
+                            label="Course"
+                            value={course}
+                            onChange={(e) => {
+                                setCourse(e.target.value);
+                                setCourseId(e.target.courseId ?? null);
+                            }}
+                            className="w-full rounded-xl bg-white dark:bg-slate-900 px-3.5 pt-5 pb-2 text-sm text-slate-900 dark:text-slate-100"
+                        />
 
                         <div className="grid grid-cols-3 gap-3 items-end">
                             <FloatingSelect
@@ -220,6 +276,73 @@ export default function CreateResource() {
                                 onChange={(e) => setAcademicYear(e.target.value)}
                             />
                         </div>
+                    </div>
+
+                    <div className="h-px bg-slate-200/70 dark:bg-slate-800/70" />
+
+                    <div>
+                        <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                            File
+                        </label>
+                        {file ? (
+                            <div className="rounded-2xl bg-white dark:bg-slate-900 overflow-hidden">
+                                {previewUrl && (
+                                    <div className="relative bg-slate-100 dark:bg-slate-800">
+                                        <img
+                                            src={previewUrl}
+                                            alt={file.name}
+                                            className="w-full max-h-56 object-cover object-top"
+                                        />
+                                        {pageCount && (
+                                            <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-slate-900/75 text-white text-[11px] font-medium">
+                                                PDF · {pageCount} {pageCount === 1 ? 'page' : 'pages'}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                                <div className="flex items-center justify-between gap-3 p-3.5">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                                            <DocumentLinearIcon className="w-5 h-5" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                                                {file.name}
+                                            </p>
+                                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                                {(() => {
+                                                    const activeSize = (preparedFile || file).size;
+                                                    return activeSize < 1024 * 1024
+                                                        ? `${Math.max(1, Math.round(activeSize / 1024))} KB`
+                                                        : `${(activeSize / (1024 * 1024)).toFixed(2)} MB`;
+                                                })()}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setFile(null)}
+                                        aria-label="Remove file"
+                                        className="w-9 h-9 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition shrink-0"
+                                    >
+                                        <TrashBinTrashLinearIcon className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <label className="flex flex-col items-center justify-center gap-2 py-8 px-4 rounded-2xl bg-slate-100/80 dark:bg-slate-900/80 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 cursor-pointer transition">
+                                <UploadLinearIcon className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
+                                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                                    Tap to choose a PDF, document, or image
+                                </span>
+                                <input
+                                    type="file"
+                                    accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp"
+                                    onChange={(e) => setFile(e.target.files?.[0] || null)}
+                                    className="hidden"
+                                />
+                            </label>
+                        )}
                     </div>
                 </div>
             </form>

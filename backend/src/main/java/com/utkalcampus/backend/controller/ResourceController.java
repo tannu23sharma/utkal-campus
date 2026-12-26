@@ -3,9 +3,16 @@ package com.utkalcampus.backend.controller;
 import com.utkalcampus.backend.dto.ResourceResponse;
 import com.utkalcampus.backend.entity.AcademicResource;
 import com.utkalcampus.backend.entity.ResourceType;
+import com.utkalcampus.backend.entity.Role;
 import com.utkalcampus.backend.entity.User;
 import com.utkalcampus.backend.repository.AcademicResourceRepository;
+import com.utkalcampus.backend.repository.CourseRepository;
 import com.utkalcampus.backend.repository.UserRepository;
+import com.utkalcampus.backend.service.PdfThumbnailService;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -17,73 +24,135 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/resources")
 public class ResourceController {
 
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".png", ".jpg", ".jpeg", ".webp"
+    );
+
     private final AcademicResourceRepository resourceRepository;
+    private final CourseRepository courseRepository;
     private final UserRepository userRepository;
+    private final PdfThumbnailService pdfThumbnailService;
 
     public ResourceController(
             AcademicResourceRepository resourceRepository,
-            UserRepository userRepository
-    ){
+            CourseRepository courseRepository,
+            UserRepository userRepository,
+            PdfThumbnailService pdfThumbnailService
+    ) {
         this.resourceRepository = resourceRepository;
+        this.courseRepository = courseRepository;
         this.userRepository = userRepository;
+        this.pdfThumbnailService = pdfThumbnailService;
     }
 
-    private User getCurrentUser(Authentication auth){
+    private User getCurrentUser(Authentication auth) {
         return userRepository.findByEmail(auth.getName())
-                .orElseThrow(()-> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
     }
 
-    //upload pyq, notes, syllabus
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ResourceResponse> uploadResource(
             @RequestParam("title") String title,
             @RequestParam("type") ResourceType type,
-            @RequestParam("department") String department,
+            @RequestParam("courseId") Long courseId,
             @RequestParam("semester") Integer semester,
             @RequestParam("subjectName") String subjectName,
             @RequestParam(value = "academicYear", required = false) String academicYear,
             @RequestPart("file") MultipartFile file,
             Authentication auth
-    )throws IOException{
+    ) throws IOException {
         User currentUser = getCurrentUser(auth);
 
-        if(file == null || file.isEmpty()){
+        if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please attach a file");
         }
-        Files.createDirectories(Paths.get("uploads"));
-        String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
-        String ext = originalName.contains(".") ? originalName.substring(originalName.lastIndexOf(".")): "";
-        String storedFileName = UUID.randomUUID() + ext;
+        var validCourse = courseRepository.findByIdAndIsActiveTrue(courseId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Please select a valid Utkal University course."
+                ));
 
-        Files.copy(file.getInputStream(), Paths.get("uploads").resolve(storedFileName), StandardCopyOption.REPLACE_EXISTING);
-        String fileUrl = "http://localhost:8080/uploads/" + storedFileName;
+        String rawName = file.getOriginalFilename() != null ? Paths.get(file.getOriginalFilename()).getFileName().toString() : "document.pdf";
+        String originalName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String ext = originalName.contains(".") ? originalName.substring(originalName.lastIndexOf(".")).toLowerCase() : "";
+        if (!ALLOWED_EXTENSIONS.contains(ext)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported file type.");
+        }
 
-        AcademicResource resource = AcademicResource.builder()
-                .title(title.trim())
-                .type(type)
-                .department(department.trim())
-                .semester(semester)
-                .subjectName(subjectName.trim())
-                .academicYear(academicYear != null ? academicYear.trim() : null)
-                .fileUrl(fileUrl)
-                .originalFileName(originalName)
-                .uploadedBy(currentUser)
-                .build();
+        String publicId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String resolvedYear = (academicYear != null && !academicYear.isBlank()) ? academicYear.trim() : "Unspecified Year";
+        String courseSlug = slugify(validCourse.getShortName(), "general", 60);
+        String yearSlug = slugify(resolvedYear, "unspecified-year", 40);
+        String subjectSlug = slugify(subjectName, "general", 120);
 
-        AcademicResource saved = resourceRepository.save(resource);
-        return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(saved, currentUser));
+        Path uploadsRoot = Paths.get("uploads").toAbsolutePath().normalize();
+        Path targetDir = uploadsRoot.resolve("resources").resolve(courseSlug).resolve(yearSlug).resolve(subjectSlug).normalize();
+        if (!targetDir.startsWith(uploadsRoot)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid resource path.");
+        }
+        Files.createDirectories(targetDir);
+        String storedFileName = publicId + ext;
+        Path savedFilePath = targetDir.resolve(storedFileName).normalize();
+        Files.copy(file.getInputStream(), savedFilePath, StandardCopyOption.REPLACE_EXISTING);
+
+        String urlPrefix = "/uploads/resources/" + courseSlug + "/" + yearSlug + "/" + subjectSlug + "/";
+        String previewImageUrl = null;
+        Integer pageCount = null;
+        try {
+            boolean isPdf = ".pdf".equals(ext) || "application/pdf".equalsIgnoreCase(file.getContentType());
+            if (isPdf) {
+                var preview = pdfThumbnailService.generateFirstPageThumbnail(
+                        savedFilePath,
+                        targetDir,
+                        publicId + "-page1.png",
+                        urlPrefix
+                );
+                previewImageUrl = preview.previewImageUrl();
+                pageCount = preview.pageCount();
+            }
+
+            String fileUrl = urlPrefix + storedFileName;
+
+            AcademicResource resource = AcademicResource.builder()
+                    .publicId(publicId)
+                    .title(title.trim())
+                    .type(type)
+                    .course(validCourse)
+                    .courseShortSlug(courseSlug)
+                    .semester(semester)
+                    .subjectName(subjectName.trim())
+                    .subjectSlug(subjectSlug)
+                    .academicYear(resolvedYear)
+                    .yearSlug(yearSlug)
+                    .fileUrl(fileUrl)
+                    .previewImageUrl(previewImageUrl)
+                    .pageCount(pageCount)
+                    .originalFileName(originalName)
+                    .uploadedBy(currentUser)
+                    .build();
+
+            AcademicResource saved = resourceRepository.save(resource);
+            return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(saved, currentUser));
+        } catch (RuntimeException ex) {
+            Files.deleteIfExists(savedFilePath);
+            deleteLocalUpload(previewImageUrl);
+            throw ex;
+        }
     }
 
-    //browse and filter resources
     @GetMapping
     public List<ResourceResponse> getResources(
-            @RequestParam(required = false) String department,
+            @RequestParam(required = false) Long courseId,
+            @RequestParam(required = false) String courseSlug,
+            @RequestParam(required = false) String yearSlug,
+            @RequestParam(required = false) String subjectSlug,
             @RequestParam(required = false) ResourceType type,
             @RequestParam(required = false) Integer semester,
             @RequestParam(required = false) String search,
@@ -92,37 +161,168 @@ public class ResourceController {
         User currentUser = getCurrentUser(auth);
         String trimmedSearch = (search != null) ? search.trim() : null;
 
-        return resourceRepository.findFilteredResources(department, type, semester, trimmedSearch)
+        return resourceRepository.findFilteredResources(
+                        courseId,
+                        normalizeSlugParam(courseSlug),
+                        normalizeSlugParam(yearSlug),
+                        normalizeSlugParam(subjectSlug),
+                        type,
+                        semester,
+                        trimmedSearch
+                )
                 .stream()
                 .map(r -> toResponse(r, currentUser))
                 .toList();
     }
 
-    //delete resource
+    @GetMapping("/{courseSlug}/{yearSlug}/{subjectSlug}/{publicId}")
+    public ResourceResponse getResourceByHierarchy(
+            @PathVariable String courseSlug,
+            @PathVariable String yearSlug,
+            @PathVariable String subjectSlug,
+            @PathVariable String publicId,
+            Authentication auth
+    ) {
+        User currentUser = getCurrentUser(auth);
+        AcademicResource resource = resourceRepository.findByHierarchyAndPublicId(
+                        normalizeSlugParam(courseSlug),
+                        normalizeSlugParam(yearSlug),
+                        normalizeSlugParam(subjectSlug),
+                        publicId
+                )
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
+        return toResponse(resource, currentUser);
+    }
+
+    @GetMapping("/{idOrPublicId}")
+    public ResourceResponse getResource(@PathVariable String idOrPublicId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
+        AcademicResource resource;
+        if (idOrPublicId != null && idOrPublicId.chars().allMatch(Character::isDigit)) {
+            resource = resourceRepository.findByIdWithDetails(Long.parseLong(idOrPublicId))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
+        } else {
+            resource = resourceRepository.findByPublicId(idOrPublicId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
+        }
+        return toResponse(resource, currentUser);
+    }
+
+    @GetMapping("/{idOrPublicId}/file")
+    public ResponseEntity<Resource> viewResourceFile(@PathVariable String idOrPublicId, Authentication auth) {
+        getCurrentUser(auth);
+        AcademicResource resource;
+        if (idOrPublicId != null && idOrPublicId.chars().allMatch(Character::isDigit)) {
+            resource = resourceRepository.findByIdWithDetails(Long.parseLong(idOrPublicId))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
+        } else {
+            resource = resourceRepository.findByPublicId(idOrPublicId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
+        }
+        String fileUrl = resource.getFileUrl();
+        if (fileUrl == null || !fileUrl.startsWith("/uploads/")) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found");
+        }
+        String relative = fileUrl.substring("/uploads/".length());
+        if (relative.contains("..") || relative.contains("\\")) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found");
+        }
+        try {
+            Path uploadsRoot = Paths.get("uploads").toAbsolutePath().normalize();
+            Path target = uploadsRoot.resolve(relative).normalize();
+            if (!target.startsWith(uploadsRoot) || !Files.exists(target)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found");
+            }
+            Resource body = new UrlResource(target.toUri());
+            String safeName = (resource.getOriginalFileName() != null ? resource.getOriginalFileName() : target.getFileName().toString())
+                    .replaceAll("[^a-zA-Z0-9._-]", "_");
+            String lower = safeName.toLowerCase();
+            MediaType mediaType = lower.endsWith(".pdf")
+                    ? MediaType.APPLICATION_PDF
+                    : lower.endsWith(".png")
+                      ? MediaType.IMAGE_PNG
+                      : lower.endsWith(".webp")
+                        ? MediaType.parseMediaType("image/webp")
+                        : lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                          ? MediaType.IMAGE_JPEG
+                          : MediaType.APPLICATION_OCTET_STREAM;
+            return ResponseEntity.ok()
+                    .contentType(mediaType)
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(safeName).build().toString())
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(body);
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found");
+        }
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteResource(@PathVariable Long id, Authentication auth) {
         User currentUser = getCurrentUser(auth);
         AcademicResource resource = resourceRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
 
-        if (!resource.getUploadedBy().getId().equals(currentUser.getId())) {
+        if (!resource.getUploadedBy().getId().equals(currentUser.getId()) && currentUser.getRole() != Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the uploader can delete this file");
         }
 
+        deleteLocalUpload(resource.getFileUrl());
+        deleteLocalUpload(resource.getPreviewImageUrl());
         resourceRepository.delete(resource);
         return ResponseEntity.noContent().build();
+    }
+
+    private void deleteLocalUpload(String urlPath) {
+        if (urlPath == null || !urlPath.startsWith("/uploads/")) return;
+        String relative = urlPath.substring("/uploads/".length());
+        if (relative.contains("..") || relative.contains("\\")) return;
+        try {
+            Path uploadsRoot = Paths.get("uploads").toAbsolutePath().normalize();
+            Path target = uploadsRoot.resolve(relative).normalize();
+            if (target.startsWith(uploadsRoot)) {
+                Files.deleteIfExists(target);
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static String normalizeSlugParam(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        if (raw.contains("..") || raw.contains("/") || raw.contains("\\")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid path segment.");
+        }
+        return raw.trim().toLowerCase();
+    }
+
+    private static String slugify(String raw, String fallback, int maxLen) {
+        if (raw == null || raw.isBlank()) return fallback;
+        String cleaned = raw.trim().toLowerCase()
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        if (cleaned.isEmpty()) return fallback;
+        return cleaned.length() > maxLen ? cleaned.substring(0, maxLen).replaceAll("-+$", "") : cleaned;
     }
 
     private ResourceResponse toResponse(AcademicResource r, User currentUser) {
         return new ResourceResponse(
                 r.getId(),
+                r.getPublicId(),
                 r.getTitle(),
                 r.getType(),
-                r.getDepartment(),
+                r.getCourse().getId(),
+                r.getCourse().getName(),
+                r.getCourse().getShortName(),
+                r.getCourseShortSlug(),
                 r.getSemester(),
                 r.getSubjectName(),
+                r.getSubjectSlug(),
                 r.getAcademicYear(),
+                r.getYearSlug(),
                 r.getFileUrl(),
+                r.getPreviewImageUrl(),
+                r.getPageCount(),
                 r.getOriginalFileName(),
                 r.getUploadedBy().getFullName(),
                 r.getUploadedBy().getId().equals(currentUser.getId()),

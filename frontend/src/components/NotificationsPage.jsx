@@ -63,7 +63,7 @@ export default function NotificationsPage() {
                 <NotificationsSkeleton count={5} />
             ) : error ? (
                 <div className="py-12 text-center space-y-2">
-                    <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">{error}</p>
                     <button
                         type="button"
                         onClick={fetchNotifications}

@@ -5,10 +5,13 @@ import com.utkalcampus.backend.dto.ResourceResponse;
 import com.utkalcampus.backend.dto.UpdateProfileRequest;
 import com.utkalcampus.backend.dto.UserProfileResponse;
 import com.utkalcampus.backend.entity.AcademicResource;
+import com.utkalcampus.backend.entity.AnnouncementTag;
 import com.utkalcampus.backend.entity.Comment;
 import com.utkalcampus.backend.entity.Post;
+import com.utkalcampus.backend.entity.PostCategory;
 import com.utkalcampus.backend.entity.User;
 import com.utkalcampus.backend.repository.*;
+import com.utkalcampus.backend.service.PostMapperService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -24,23 +27,26 @@ import java.util.List;
 public class ProfileController {
 
     private final UserRepository userRepository;
+    private final CourseRepository courseRepository;
     private final PostRepository postRepository;
-    private final PostLikeRepository postLikeRepository;
     private final CommentRepository commentRepository;
     private final AcademicResourceRepository resourceRepository;
+    private final PostMapperService postMapperService;
 
     public ProfileController(
             UserRepository userRepository,
+            CourseRepository courseRepository,
             PostRepository postRepository,
-            PostLikeRepository postLikeRepository,
             CommentRepository commentRepository,
-            AcademicResourceRepository resourceRepository
+            AcademicResourceRepository resourceRepository,
+            PostMapperService postMapperService
     ){
         this.userRepository = userRepository;
+        this.courseRepository = courseRepository;
         this.postRepository = postRepository;
         this.commentRepository = commentRepository;
-        this.postLikeRepository = postLikeRepository;
         this.resourceRepository = resourceRepository;
+        this.postMapperService = postMapperService;
     }
 
     private User getCurrentUser(Authentication auth){
@@ -48,7 +54,6 @@ public class ProfileController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
     }
 
-    //get current user's profile
     @GetMapping
     @Transactional
     public UserProfileResponse getMyProfile(Authentication auth){
@@ -131,15 +136,20 @@ public class ProfileController {
     public UserProfileResponse getUserProfile(@PathVariable Long userId, Authentication auth) {
         User viewer = getCurrentUser(auth);
         User target = userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         return buildProfileResponse(target, viewer);
     }
 
     private UserProfileResponse buildProfileResponse(User user, User viewer) {
-        List<PostResponse> myPosts = postRepository.findByAuthorIdOrderByCreatedAtDesc(user.getId())
+        boolean isSelf = viewer != null && user.getId().equals(viewer.getId());
+        List<Post> authorPosts = postRepository.findByAuthorIdOrderByCreatedAtDesc(user.getId())
                 .stream()
-                .map(p -> toPostResponse(p, viewer))
+                .filter(p -> isSelf || (!p.isAnonymous() && (
+                        p.getVisibility() == com.utkalcampus.backend.entity.PostVisibility.GLOBAL
+                                || (viewer != null && p.getDepartment() != null && p.getDepartment().equals(viewer.getDepartment()))
+                )))
                 .toList();
+        List<PostResponse> myPosts = postMapperService.toPostResponses(authorPosts, viewer);
 
         List<ResourceResponse> myResources = resourceRepository.findByUploadedByIdOrderByCreatedAtDesc(user.getId())
                 .stream()
@@ -153,19 +163,20 @@ public class ProfileController {
                 user.getBio(),
                 user.getProfilePictureUrl(),
                 user.getBannerImageUrl(),
+                user.getDepartmentId(),
                 user.getDepartment(),
+                user.getCourseId(),
                 user.getCourse(),
                 user.getStartingYear(),
                 user.getPassingOutYear(),
                 user.getRole().name(),
                 user.getCreatedAt(),
-                user.getNameChangedAt(),
+                isSelf ? user.getNameChangedAt() : null,
                 myPosts,
                 myResources
         );
     }
 
-    //update name, department, course, startingYear, passingOutYear
     @PutMapping
     public UserProfileResponse updateProfile(
             @Valid @RequestBody UpdateProfileRequest req,
@@ -183,8 +194,13 @@ public class ProfileController {
         user.setFullName(nextName);
         String nextBio = req.bio() != null ? req.bio().trim() : "";
         user.setBio(nextBio.isEmpty() ? null : nextBio);
-        user.setDepartment(req.department().trim());
-        user.setCourse(req.course() != null ? req.course().trim() : null);
+        var validCourse = courseRepository.findByIdAndIsActiveTrue(req.courseId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Please select a valid Utkal University course."
+                ));
+        user.setCourseEntity(validCourse);
+        user.setDepartmentEntity(validCourse.getDepartment());
         user.setStartingYear(req.startingYear());
         user.setPassingOutYear(req.passingOutYear());
         user.setProfileCompleted(true);
@@ -211,43 +227,24 @@ public class ProfileController {
         return getMyProfile(auth);
     }
 
-    private PostResponse toPostResponse(Post post, User currentUser) {
-        long likes = postLikeRepository.countByPostId(post.getId());
-        long comments = commentRepository.countByPostId(post.getId());
-        boolean likedByMe = postLikeRepository.existsByPostIdAndUserId(post.getId(), currentUser.getId());
-
-        return new PostResponse(
-                post.getId(),
-                post.getPublicId(),
-                post.getTitle(),
-                post.getContent(),
-                post.getCategory(),
-                post.getVisibility(),
-                post.getDepartment(),
-                post.isAnonymous(),
-                post.getAuthor().getId(),
-                post.getAuthor().getUsername(),
-                post.isAnonymous() ? "Anonymous Student (You)" : post.getAuthor().getFullName(),
-                post.isAnonymous() ? null : post.getAuthor().getProfilePictureUrl(),
-                post.getLostFoundStatus(),
-                post.getImageUrl(),
-                likes,
-                comments,
-                likedByMe,
-                true,
-                post.getCreatedAt()
-        );
-    }
     private ResourceResponse toResourceResponse(AcademicResource r, User currentUser) {
         return new ResourceResponse(
                 r.getId(),
+                r.getPublicId(),
                 r.getTitle(),
                 r.getType(),
-                r.getDepartment(),
+                r.getCourse().getId(),
+                r.getCourse().getName(),
+                r.getCourse().getShortName(),
+                r.getCourseShortSlug(),
                 r.getSemester(),
                 r.getSubjectName(),
+                r.getSubjectSlug(),
                 r.getAcademicYear(),
+                r.getYearSlug(),
                 r.getFileUrl(),
+                r.getPreviewImageUrl(),
+                r.getPageCount(),
                 r.getOriginalFileName(),
                 currentUser.getFullName(),
                 true,
