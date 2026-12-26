@@ -80,7 +80,7 @@ INSERT INTO courses (id, code, name, short_name, department_id, programme_type, 
 (36, 'CRS-MPHARM',       'Master Degree In Pharmacy',                                     'M.Pharm',              27, 'SFC',          true),
 (37, 'CRS-BPHARM',       'Bachelor Degree In Pharmacy',                                   'B.Pharm',              27, 'UG',           true),
 (38, 'CRS-MBA',          'MBA',                                                           'MBA',                  28, 'PG',           true),
-(39, 'CRS-IMBA',         '5 Years Integrated Course in Master of Business Administration','Integrated MBA',       28, 'INTEGRATED',   true),
+(39, 'CRS-IMBA',         '5 Years Integrated Course in Master of Business Administration','IMBA',                 28, 'INTEGRATED',   true),
 (40, 'CRS-MBA-FM',       'MBA in Financial Management',                                   'MBA (FM)',             28, 'SFC',          true),
 (41, 'CRS-MBA-AB',       'MBA (Agribusiness)',                                            'MBA (Agribusiness)',   28, 'PPP',          true),
 (42, 'CRS-MCOM',         'M.Com.',                                                        'M.Com.',               29, 'PG',           true),
@@ -101,8 +101,8 @@ INSERT INTO users (
     1, 'UTK-2024-001', 'biranchikulesika', 'biranchikulesika@gmail.com',
     '$2a$10$eub9dZs8iujsaBtG2oPMeezMKrzhUal4ZxIBhhPDdsA8Wjd0mN2/i',
     true, true, 'Biranchi Kulesika',
-    'MCA student at Utkal University. Building campus tools and sharing notes.',
-    21, 25, 2024, 2026, true, 'ADMIN',
+    'IMCA student at Utkal University. Building campus tools and sharing notes.',
+    21, 26, 2024, 2026, true, 'ADMIN',
     now() - interval '14 days'
 ),
 (
@@ -232,9 +232,9 @@ INSERT INTO academic_resources (
     'NOTES', '/uploads/resources/mca/2025-26/computer-networks/r11111111111.pdf', 'cn-unit3-summary.pdf', now() - interval '2 days'
 ),
 (
-    2, 'r22222222222', 1, 25, 'mca', 'Operating Systems PYQ 2024', 'Operating Systems', 'operating-systems',
+    2, 'r22222222222', 1, 26, 'imca', 'Operating Systems PYQ 2024', 'Operating Systems', 'operating-systems',
     2, '2024-25', '2024-25',
-    'PYQ', '/uploads/resources/mca/2024-25/operating-systems/r22222222222.pdf', 'os-pyq-2024.pdf', now() - interval '5 days'
+    'PYQ', '/uploads/resources/imca/2024-25/operating-systems/r22222222222.pdf', 'os-pyq-2024.pdf', now() - interval '5 days'
 );
 
 -- 6. Sync Identity Sequences

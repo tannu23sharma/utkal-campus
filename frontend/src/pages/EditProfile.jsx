@@ -220,16 +220,18 @@ export default function EditProfile() {
                                     Bio
                                 </label>
                             </div>
-                            <div className="mt-1 flex justify-end">
-                                <span
-                                    className={`text-[11px] ${
-                                        bio.length >= 150
-                                            ? 'text-amber-600 dark:text-amber-400'
-                                            : 'text-slate-400'
-                                    }`}
-                                >
-                                    {bio.length}/160
-                                </span>
+                            <div className="mt-1 min-h-[16px] flex justify-end">
+                                {bio.length >= 136 && (
+                                    <span
+                                        className={`text-[11px] tabular-nums ${
+                                            bio.length >= 150
+                                                ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                                                : 'text-slate-500 dark:text-slate-400'
+                                        }`}
+                                    >
+                                        {bio.length}/160
+                                    </span>
+                                )}
                             </div>
                         </div>
 

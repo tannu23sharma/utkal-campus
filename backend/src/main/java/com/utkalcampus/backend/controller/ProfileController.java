@@ -12,6 +12,7 @@ import com.utkalcampus.backend.entity.PostCategory;
 import com.utkalcampus.backend.entity.User;
 import com.utkalcampus.backend.repository.*;
 import com.utkalcampus.backend.service.PostMapperService;
+import com.utkalcampus.backend.service.SupabaseStorageService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -32,6 +33,7 @@ public class ProfileController {
     private final CommentRepository commentRepository;
     private final AcademicResourceRepository resourceRepository;
     private final PostMapperService postMapperService;
+    private final SupabaseStorageService supabaseStorageService;
 
     public ProfileController(
             UserRepository userRepository,
@@ -39,7 +41,8 @@ public class ProfileController {
             PostRepository postRepository,
             CommentRepository commentRepository,
             AcademicResourceRepository resourceRepository,
-            PostMapperService postMapperService
+            PostMapperService postMapperService,
+            SupabaseStorageService supabaseStorageService
     ){
         this.userRepository = userRepository;
         this.courseRepository = courseRepository;
@@ -47,6 +50,7 @@ public class ProfileController {
         this.commentRepository = commentRepository;
         this.resourceRepository = resourceRepository;
         this.postMapperService = postMapperService;
+        this.supabaseStorageService = supabaseStorageService;
     }
 
     private User getCurrentUser(Authentication auth){
@@ -242,8 +246,8 @@ public class ProfileController {
                 r.getSubjectSlug(),
                 r.getAcademicYear(),
                 r.getYearSlug(),
-                r.getFileUrl(),
-                r.getPreviewImageUrl(),
+                supabaseStorageService.resolveSignedUrl(r.getFileUrl()),
+                supabaseStorageService.resolveSignedUrl(r.getPreviewImageUrl()),
                 r.getPageCount(),
                 r.getOriginalFileName(),
                 currentUser.getFullName(),

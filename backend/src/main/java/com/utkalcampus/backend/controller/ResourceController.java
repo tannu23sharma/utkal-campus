@@ -9,6 +9,8 @@ import com.utkalcampus.backend.repository.AcademicResourceRepository;
 import com.utkalcampus.backend.repository.CourseRepository;
 import com.utkalcampus.backend.repository.UserRepository;
 import com.utkalcampus.backend.service.PdfThumbnailService;
+import com.utkalcampus.backend.service.SupabaseStorageService;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.ContentDisposition;
@@ -39,17 +41,20 @@ public class ResourceController {
     private final CourseRepository courseRepository;
     private final UserRepository userRepository;
     private final PdfThumbnailService pdfThumbnailService;
+    private final SupabaseStorageService supabaseStorageService;
 
     public ResourceController(
             AcademicResourceRepository resourceRepository,
             CourseRepository courseRepository,
             UserRepository userRepository,
-            PdfThumbnailService pdfThumbnailService
+            PdfThumbnailService pdfThumbnailService,
+            SupabaseStorageService supabaseStorageService
     ) {
         this.resourceRepository = resourceRepository;
         this.courseRepository = courseRepository;
         this.userRepository = userRepository;
         this.pdfThumbnailService = pdfThumbnailService;
+        this.supabaseStorageService = supabaseStorageService;
     }
 
     private User getCurrentUser(Authentication auth) {
@@ -92,33 +97,41 @@ public class ResourceController {
         String yearSlug = slugify(resolvedYear, "unspecified-year", 40);
         String subjectSlug = slugify(subjectName, "general", 120);
 
-        Path uploadsRoot = Paths.get("uploads").toAbsolutePath().normalize();
-        Path targetDir = uploadsRoot.resolve("resources").resolve(courseSlug).resolve(yearSlug).resolve(subjectSlug).normalize();
-        if (!targetDir.startsWith(uploadsRoot)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid resource path.");
-        }
-        Files.createDirectories(targetDir);
-        String storedFileName = publicId + ext;
-        Path savedFilePath = targetDir.resolve(storedFileName).normalize();
-        Files.copy(file.getInputStream(), savedFilePath, StandardCopyOption.REPLACE_EXISTING);
+        String objectKey = "resources/" + courseSlug + "/" + yearSlug + "/" + subjectSlug + "/" + publicId + ext;
+        byte[] fileBytes = file.getBytes();
+        String detectedMime = ".pdf".equals(ext)
+                ? "application/pdf"
+                : (file.getContentType() != null && !file.getContentType().isBlank() ? file.getContentType() : "application/octet-stream");
 
-        String urlPrefix = "/uploads/resources/" + courseSlug + "/" + yearSlug + "/" + subjectSlug + "/";
-        String previewImageUrl = null;
+        String fileRef = supabaseStorageService.toStorageRef(SupabaseStorageService.RESOURCES_BUCKET, objectKey);
+        String previewRef = null;
         Integer pageCount = null;
+        Path tempPdf = null;
         try {
             boolean isPdf = ".pdf".equals(ext) || "application/pdf".equalsIgnoreCase(file.getContentType());
             if (isPdf) {
-                var preview = pdfThumbnailService.generateFirstPageThumbnail(
-                        savedFilePath,
-                        targetDir,
-                        publicId + "-page1.png",
-                        urlPrefix
-                );
-                previewImageUrl = preview.previewImageUrl();
+                tempPdf = Files.createTempFile("utkal-pdf-", ".pdf");
+                Files.write(tempPdf, fileBytes);
+                var preview = pdfThumbnailService.renderFirstPagePng(tempPdf);
                 pageCount = preview.pageCount();
+                if (preview.pngBytes() != null && preview.pngBytes().length > 0) {
+                    String previewKey = "resources/" + courseSlug + "/" + yearSlug + "/" + subjectSlug + "/" + publicId + "-page1.png";
+                    supabaseStorageService.uploadObject(
+                            SupabaseStorageService.RESOURCE_PREVIEWS_BUCKET,
+                            previewKey,
+                            preview.pngBytes(),
+                            "image/png"
+                    );
+                    previewRef = supabaseStorageService.toStorageRef(SupabaseStorageService.RESOURCE_PREVIEWS_BUCKET, previewKey);
+                }
             }
 
-            String fileUrl = urlPrefix + storedFileName;
+            supabaseStorageService.uploadObject(
+                    SupabaseStorageService.RESOURCES_BUCKET,
+                    objectKey,
+                    fileBytes,
+                    detectedMime
+            );
 
             AcademicResource resource = AcademicResource.builder()
                     .publicId(publicId)
@@ -131,8 +144,8 @@ public class ResourceController {
                     .subjectSlug(subjectSlug)
                     .academicYear(resolvedYear)
                     .yearSlug(yearSlug)
-                    .fileUrl(fileUrl)
-                    .previewImageUrl(previewImageUrl)
+                    .fileUrl(fileRef)
+                    .previewImageUrl(previewRef)
                     .pageCount(pageCount)
                     .originalFileName(originalName)
                     .uploadedBy(currentUser)
@@ -141,9 +154,13 @@ public class ResourceController {
             AcademicResource saved = resourceRepository.save(resource);
             return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(saved, currentUser));
         } catch (RuntimeException ex) {
-            Files.deleteIfExists(savedFilePath);
-            deleteLocalUpload(previewImageUrl);
+            supabaseStorageService.deleteStorageRef(fileRef);
+            supabaseStorageService.deleteStorageRef(previewRef);
             throw ex;
+        } finally {
+            if (tempPdf != null) {
+                Files.deleteIfExists(tempPdf);
+            }
         }
     }
 
@@ -220,7 +237,33 @@ public class ResourceController {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
         }
         String fileUrl = resource.getFileUrl();
-        if (fileUrl == null || !fileUrl.startsWith("/uploads/")) {
+        if (fileUrl == null || fileUrl.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found");
+        }
+        String safeName = (resource.getOriginalFileName() != null ? resource.getOriginalFileName() : "resource.pdf")
+                .replaceAll("[^a-zA-Z0-9._-]", "_");
+        String lower = safeName.toLowerCase();
+        MediaType mediaType = lower.endsWith(".pdf")
+                ? MediaType.APPLICATION_PDF
+                : lower.endsWith(".png")
+                  ? MediaType.IMAGE_PNG
+                  : lower.endsWith(".webp")
+                    ? MediaType.parseMediaType("image/webp")
+                    : lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                      ? MediaType.IMAGE_JPEG
+                      : MediaType.APPLICATION_OCTET_STREAM;
+
+        String[] storageParts = supabaseStorageService.parseStorageRef(fileUrl);
+        if (storageParts != null) {
+            byte[] bytes = supabaseStorageService.downloadObject(storageParts[0], storageParts[1]);
+            return ResponseEntity.ok()
+                    .contentType(mediaType)
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(safeName).build().toString())
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(new ByteArrayResource(bytes));
+        }
+
+        if (!fileUrl.startsWith("/uploads/")) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found");
         }
         String relative = fileUrl.substring("/uploads/".length());
@@ -234,18 +277,6 @@ public class ResourceController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found");
             }
             Resource body = new UrlResource(target.toUri());
-            String safeName = (resource.getOriginalFileName() != null ? resource.getOriginalFileName() : target.getFileName().toString())
-                    .replaceAll("[^a-zA-Z0-9._-]", "_");
-            String lower = safeName.toLowerCase();
-            MediaType mediaType = lower.endsWith(".pdf")
-                    ? MediaType.APPLICATION_PDF
-                    : lower.endsWith(".png")
-                      ? MediaType.IMAGE_PNG
-                      : lower.endsWith(".webp")
-                        ? MediaType.parseMediaType("image/webp")
-                        : lower.endsWith(".jpg") || lower.endsWith(".jpeg")
-                          ? MediaType.IMAGE_JPEG
-                          : MediaType.APPLICATION_OCTET_STREAM;
             return ResponseEntity.ok()
                     .contentType(mediaType)
                     .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(safeName).build().toString())
@@ -275,7 +306,12 @@ public class ResourceController {
     }
 
     private void deleteLocalUpload(String urlPath) {
-        if (urlPath == null || !urlPath.startsWith("/uploads/")) return;
+        if (urlPath == null) return;
+        if (urlPath.startsWith(SupabaseStorageService.STORAGE_PREFIX)) {
+            supabaseStorageService.deleteStorageRef(urlPath);
+            return;
+        }
+        if (!urlPath.startsWith("/uploads/")) return;
         String relative = urlPath.substring("/uploads/".length());
         if (relative.contains("..") || relative.contains("\\")) return;
         try {
@@ -320,8 +356,8 @@ public class ResourceController {
                 r.getSubjectSlug(),
                 r.getAcademicYear(),
                 r.getYearSlug(),
-                r.getFileUrl(),
-                r.getPreviewImageUrl(),
+                supabaseStorageService.resolveSignedUrl(r.getFileUrl()),
+                supabaseStorageService.resolveSignedUrl(r.getPreviewImageUrl()),
                 r.getPageCount(),
                 r.getOriginalFileName(),
                 r.getUploadedBy().getFullName(),

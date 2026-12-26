@@ -15,6 +15,7 @@ import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -28,6 +29,53 @@ import java.util.concurrent.TimeUnit;
 public class PdfThumbnailService {
 
     public record PdfPreviewResult(String previewImageUrl, Integer pageCount) {}
+
+    public record PdfBytesResult(byte[] pngBytes, Integer pageCount) {}
+
+    public PdfBytesResult renderFirstPagePng(Path pdfPath) {
+        try {
+            if (!hasPdfMagicBytes(pdfPath)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid PDF file.");
+            }
+            try {
+                return CompletableFuture.supplyAsync(() -> {
+                    try (PDDocument document = Loader.loadPDF(pdfPath.toFile())) {
+                        int pages = document.getNumberOfPages();
+                        if (pages <= 0) {
+                            return new PdfBytesResult(null, null);
+                        }
+                        byte[] pngBytes = null;
+                        try {
+                            PDRectangle box = document.getPage(0).getCropBox();
+                            float widthPts = box != null && box.getWidth() > 0 ? box.getWidth() : 612f;
+                            float dpi = Math.max(60f, Math.min(96f, (MAX_THUMBNAIL_WIDTH * 72f) / widthPts));
+                            PDFRenderer renderer = new PDFRenderer(document);
+                            BufferedImage rendered = renderer.renderImageWithDPI(0, dpi, ImageType.RGB);
+                            BufferedImage scaled = scaleIfNeeded(rendered);
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            if (ImageIO.write(scaled, "png", out)) {
+                                pngBytes = out.toByteArray();
+                            }
+                        } catch (Throwable renderEx) {
+                            log.warn("PDF page-1 rasterization skipped for {}: {}", pdfPath.getFileName(), renderEx.getMessage());
+                        }
+                        return new PdfBytesResult(pngBytes, pages);
+                    } catch (Throwable parseEx) {
+                        log.warn("PDF thumbnail parser skipped for {}: {}", pdfPath.getFileName(), parseEx.getMessage());
+                        return new PdfBytesResult(null, null);
+                    }
+                }).get(5, TimeUnit.SECONDS);
+            } catch (Throwable timeoutEx) {
+                log.warn("PDF thumbnail generation timed out for {}", pdfPath.getFileName());
+                return new PdfBytesResult(null, null);
+            }
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("Failed to read PDF {}: {}", pdfPath.getFileName(), ex.getMessage());
+            return new PdfBytesResult(null, null);
+        }
+    }
 
     private static final Logger log = LoggerFactory.getLogger(PdfThumbnailService.class);
     private static final int MAX_THUMBNAIL_WIDTH = 720;

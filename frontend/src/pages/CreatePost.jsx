@@ -383,20 +383,22 @@ export default function CreatePost({ mode = 'post' }) {
                                     )}
                                 </div>
                                 <div className={`min-w-0 flex-1 space-y-1 ${isLast ? 'pb-3' : 'pb-2'}`}>
-                                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                                    <div className="flex items-center justify-between min-h-[20px] text-xs text-slate-500 dark:text-slate-400">
                                         <span className="font-medium">
                                             Part {idx + 2} of {threadSegments.length + 1}
                                         </span>
                                         <div className="flex items-center gap-2">
-                                            <span
-                                                className={`tabular-nums ${
-                                                    segOver
-                                                        ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                                                        : ''
-                                                }`}
-                                            >
-                                                {segLen}/{maxChars}
-                                            </span>
+                                            {(segOver || segLen / maxChars >= 0.85) && (
+                                                <span
+                                                    className={`tabular-nums ${
+                                                        segOver
+                                                            ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                                                            : 'text-amber-600 dark:text-amber-400'
+                                                    }`}
+                                                >
+                                                    {segLen}/{maxChars}
+                                                </span>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => removeThreadSegment(seg.id)}

@@ -30,6 +30,7 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Map;
+import java.util.UUID;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
 import com.google.api.client.http.javanet.NetHttpTransport;
@@ -370,6 +371,14 @@ public class AuthController {
                         .profilePictureUrl(avatarUrl)
                         .build();
                 userRepository.save(user);
+            }
+            try {
+                UUID parsedUid = UUID.fromString(subject);
+                if (user.getAuthUid() == null || !user.getAuthUid().equals(parsedUid)) {
+                    user.setAuthUid(parsedUid);
+                    userRepository.save(user);
+                }
+            } catch (IllegalArgumentException ignored) {
             }
             if (identityRepository.findByUserIdAndProvider(user.getId(), provider).isEmpty()) {
                 identityRepository.save(UserIdentity.builder()

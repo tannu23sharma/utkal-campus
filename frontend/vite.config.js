@@ -74,6 +74,10 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/auth\/v1/, ''),
       },
+      '/storage/v1': {
+        target: 'http://127.0.0.1:54321',
+        changeOrigin: true,
+      },
     },
   },
   preview: {
@@ -94,6 +98,10 @@ export default defineConfig({
         target: 'http://127.0.0.1:54328',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/auth\/v1/, ''),
+      },
+      '/storage/v1': {
+        target: 'http://127.0.0.1:54321',
+        changeOrigin: true,
       },
     },
   },

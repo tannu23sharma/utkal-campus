@@ -115,24 +115,21 @@ export default function FormattingToolbar({
                         const pct = Math.min(1, charCount / maxChars);
                         const isOver = remaining < 0;
                         const isNear = !isOver && pct >= 0.85;
+                        if (!isNear && !isOver) return null;
                         const radius = 9;
                         const circumference = 2 * Math.PI * radius;
                         const strokeDashoffset = circumference * (1 - pct);
                         const ringColor = isOver
                             ? 'text-amber-600 dark:text-amber-400'
-                            : isNear
-                              ? 'text-amber-500'
-                              : 'text-indigo-500 dark:text-indigo-400';
+                            : 'text-amber-500';
 
                         return (
                             <div className="flex items-center gap-1.5 pr-1">
-                                {(isNear || isOver) && (
-                                    <span
-                                        className="text-[11px] tabular-nums font-semibold text-amber-600 dark:text-amber-400"
-                                    >
-                                        {remaining}
-                                    </span>
-                                )}
+                                <span
+                                    className="text-[11px] tabular-nums font-semibold text-amber-600 dark:text-amber-400"
+                                >
+                                    {remaining}
+                                </span>
                                 <svg
                                     viewBox="0 0 24 24"
                                     className="w-5 h-5 -rotate-90"
@@ -162,13 +159,7 @@ export default function FormattingToolbar({
                                 </svg>
                             </div>
                         );
-                    })() : (
-                        charCount > 0 && (
-                            <span className="text-[11px] tabular-nums text-slate-400 dark:text-slate-500 shrink-0 pr-1">
-                                {charCount}
-                            </span>
-                        )
-                    )}
+                    })() : null}
                 </div>
             </div>
         </div>
