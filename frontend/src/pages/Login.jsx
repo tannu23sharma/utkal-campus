@@ -46,40 +46,6 @@ export default function Login() {
         }
     };
 
-    const handleDevLogin = async (account) => {
-        setError('');
-        try {
-            const { data } = await api.post('/auth/login', {
-                email: account.email,
-                password: account.password,
-            });
-            setAuthSession(data);
-            navigate('/', { replace: true });
-        } catch (err) {
-            // If account doesn't exist in Supabase yet (401), auto-register it once
-            if (err.response?.status === 401) {
-                try {
-                    const { data } = await api.post('/auth/register', {
-                        fullName: account.name,
-                        email: account.email,
-                        password: account.password,
-                        department: account.department,
-                        course: account.course,
-                        startingYear: account.startingYear,
-                        passingOutYear: account.passingOutYear,
-                    });
-                    setAuthSession(data);
-                    navigate('/', { replace: true });
-                    return;
-                } catch (regErr) {
-                    setError(regErr.response?.data?.error || 'Could not auto-create dev account');
-                    return;
-                }
-            }
-            setError(err.response?.data?.error || 'Dev account login failed');
-        }
-    };
-
     const inputClass =
         '!bg-white dark:!bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:focus:ring-indigo-400/40';
 
@@ -170,26 +136,6 @@ export default function Login() {
                     </>
                 )}
             </div>
-
-            {!hideBelowButton && (
-                <div className="max-w-sm w-full shrink-0">
-                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5 text-center">
-                        Dev Accounts
-                    </p>
-                    <div className="flex flex-wrap justify-center gap-2">
-                        {DEV_ACCOUNTS.map((account) => (
-                            <button
-                                key={account.id}
-                                type="button"
-                                onClick={() => handleDevLogin(account)}
-                                className="px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 dark:bg-slate-900 dark:hover:bg-indigo-950 dark:text-slate-300 dark:hover:text-indigo-300 shadow-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
-                            >
-                                {account.name}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            )}
         </div>
     );
 }
