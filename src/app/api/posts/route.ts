@@ -7,6 +7,7 @@ import { POST_SELECT } from '@/lib/postService';
 import {
   MEDIA_BUCKET,
   resolveSignedUrl,
+  resolveSignedUrls,
   toStorageRef,
   uploadObject,
 } from '@/lib/storage';
@@ -109,12 +110,11 @@ export async function GET(req: NextRequest) {
       (data || []) as unknown as PostRow[],
       currentUser
     );
-    const resolved = await Promise.all(
-      dtos.map(async (d) => ({
-        ...d,
-        imageUrl: d.imageUrl ? await resolveSignedUrl(d.imageUrl) : null,
-      }))
-    );
+    const signedUrls = await resolveSignedUrls(dtos.map((d) => d.imageUrl));
+    const resolved = dtos.map((d, idx) => ({
+      ...d,
+      imageUrl: signedUrls[idx] ?? null,
+    }));
 
     return NextResponse.json(resolved);
   } catch (err) {

@@ -32,7 +32,19 @@ const drawerIcon = 'w-[18px] h-[18px] text-slate-500 dark:text-slate-400 shrink-
 
 export default function Home() {
     const navigate = useNavigate();
-    const { pathname, hash } = useLocation();
+    const { pathname } = useLocation();
+    const [localPath, setLocalPath] = useState(pathname);
+    useEffect(() => {
+        setLocalPath(pathname);
+    }, [pathname]);
+    useEffect(() => {
+        const onPopState = () => {
+            setLocalPath(window.location.pathname || '/');
+        };
+        window.addEventListener('popstate', onPopState);
+        return () => window.removeEventListener('popstate', onPopState);
+    }, []);
+    const effectivePath = localPath;
     const [fabOpen, setFabOpen] = useState(false);
     const [tabsVisible, setTabsVisible] = useState(true);
     const lastScrollYRef = useRef(0);
@@ -45,13 +57,19 @@ export default function Home() {
     const [searchAll, setSearchAll] = useState(false);
     const homeTab = searchAll && submittedQuery
         ? 'ALL'
-        : pathname.startsWith('/announcements')
+        : effectivePath.startsWith('/announcements')
           ? 'ANNOUNCEMENTS'
-          : pathname.startsWith('/resources')
+          : effectivePath.startsWith('/resources')
             ? 'RESOURCES'
-            : pathname.startsWith('/lost-found')
+            : effectivePath.startsWith('/lost-found')
               ? 'LOST_AND_FOUND'
               : 'POSTS';
+    const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>(() => ({
+        [homeTab]: true,
+    }));
+    useEffect(() => {
+        setVisitedTabs((prev) => (prev[homeTab] ? prev : { ...prev, [homeTab]: true }));
+    }, [homeTab]);
     const [suggestions, setSuggestions] = useState<PostItem[]>([]);
     const [searchFocused, setSearchFocused] = useState(false);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -131,18 +149,18 @@ export default function Home() {
     };
 
     const activeTab = (
-        pathname === '/explore' || pathname === '/search'
+        effectivePath === '/explore' || effectivePath === '/search'
             ? 'EXPLORE'
-            : pathname === '/notifications'
+            : effectivePath === '/notifications'
               ? 'NOTIFICATIONS'
-              : pathname.startsWith('/profile') || pathname.startsWith('/@')
+              : effectivePath.startsWith('/profile') || effectivePath.startsWith('/@')
                 ? 'PROFILE'
                 : 'HOME'
     ) as 'HOME' | 'EXPLORE' | 'NOTIFICATIONS' | 'PROFILE' | 'ANNOUNCEMENTS' | 'REPOSITORY';
 
     useEffect(() => {
         setTabsVisible(true);
-    }, [homeTab, activeTab, pathname]);
+    }, [homeTab, activeTab, effectivePath]);
 
     useEffect(() => {
         if (activeTab === 'PROFILE') return;
@@ -461,8 +479,13 @@ export default function Home() {
                                                     RESOURCES: '/resources',
                                                     LOST_AND_FOUND: '/lost-found',
                                                 };
-                                                if (routeMap[t.key]) {
-                                                    navigate(routeMap[t.key]);
+                                                const nextRoute = routeMap[t.key];
+                                                if (nextRoute && effectivePath !== nextRoute) {
+                                                    setLocalPath(nextRoute);
+                                                    setVisitedTabs((prev) =>
+                                                        prev[t.key] ? prev : { ...prev, [t.key]: true }
+                                                    );
+                                                    window.history.pushState(null, '', nextRoute);
                                                 }
                                             }}
                                             className={`min-h-[40px] pb-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${
@@ -480,11 +503,29 @@ export default function Home() {
                             {homeTab === 'ALL' && submittedQuery && (
                                 <UnifiedSearchResults query={submittedQuery} />
                             )}
-                            {homeTab === 'POSTS' && <CampusFeed searchQuery={submittedQuery} />}
-                            {homeTab === 'ANNOUNCEMENTS' && <AnnouncementsPage searchQuery={submittedQuery} />}
-                            {homeTab === 'RESOURCES' && <ResourcesVault searchQuery={submittedQuery} />}
-                            {homeTab === 'LOST_AND_FOUND' && (
-                                <CampusFeed searchQuery={submittedQuery} categoryFilter="LOST_AND_FOUND" />
+                            {visitedTabs.POSTS && (
+                                <div className={homeTab === 'POSTS' ? undefined : 'hidden'}>
+                                    <CampusFeed key="posts" searchQuery={submittedQuery} />
+                                </div>
+                            )}
+                            {visitedTabs.ANNOUNCEMENTS && (
+                                <div className={homeTab === 'ANNOUNCEMENTS' ? undefined : 'hidden'}>
+                                    <AnnouncementsPage searchQuery={submittedQuery} />
+                                </div>
+                            )}
+                            {visitedTabs.RESOURCES && (
+                                <div className={homeTab === 'RESOURCES' ? undefined : 'hidden'}>
+                                    <ResourcesVault searchQuery={submittedQuery} />
+                                </div>
+                            )}
+                            {visitedTabs.LOST_AND_FOUND && (
+                                <div className={homeTab === 'LOST_AND_FOUND' ? undefined : 'hidden'}>
+                                    <CampusFeed
+                                        key="lost-found"
+                                        searchQuery={submittedQuery}
+                                        categoryFilter="LOST_AND_FOUND"
+                                    />
+                                </div>
                             )}
                         </div>
                     )}

@@ -80,11 +80,51 @@ export async function deleteStorageRef(
   }
 }
 
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+function normalizeSignedPath(rawSignedUrl: string): string {
+  const base = getSupabaseUrl();
+  let signed = rawSignedUrl;
+  if (signed.startsWith(base)) {
+    signed = signed.slice(base.length);
+  }
+  if (signed.startsWith('/storage/v1/')) return signed;
+  if (signed.startsWith('/object/')) return `/storage/v1${signed}`;
+  return signed;
+}
+
+function getCachedSignedUrl(cacheKey: string): string | null {
+  const entry = signedUrlCache.get(cacheKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    signedUrlCache.delete(cacheKey);
+    return null;
+  }
+  return entry.url;
+}
+
+function setCachedSignedUrl(
+  cacheKey: string,
+  url: string,
+  expiresInSeconds: number
+) {
+  const cacheSeconds = Math.min(Math.max(expiresInSeconds - 60, 0), 300);
+  if (cacheSeconds <= 0) return;
+  signedUrlCache.set(cacheKey, {
+    url,
+    expiresAt: Date.now() + cacheSeconds * 1000,
+  });
+}
+
 export async function createSignedUrl(
   bucket: string,
   objectKey: string,
   expiresInSeconds: number = getDefaultSignedUrlTtl()
 ): Promise<string | null> {
+  const cacheKey = `${bucket}/${objectKey}:${expiresInSeconds}`;
+  const cached = getCachedSignedUrl(cacheKey);
+  if (cached) return cached;
+
   try {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase.storage
@@ -92,14 +132,9 @@ export async function createSignedUrl(
       .createSignedUrl(objectKey, expiresInSeconds);
     if (error || !data?.signedUrl) return null;
 
-    const base = getSupabaseUrl();
-    let signed = data.signedUrl;
-    if (signed.startsWith(base)) {
-      signed = signed.slice(base.length);
-    }
-    if (signed.startsWith('/storage/v1/')) return signed;
-    if (signed.startsWith('/object/')) return `/storage/v1${signed}`;
-    return signed;
+    const normalized = normalizeSignedPath(data.signedUrl);
+    setCachedSignedUrl(cacheKey, normalized, expiresInSeconds);
+    return normalized;
   } catch {
     return null;
   }
@@ -117,4 +152,67 @@ export async function resolveSignedUrl(
     getDefaultSignedUrlTtl()
   );
   return signed ?? ref;
+}
+
+export async function resolveSignedUrls(
+  refs: Array<string | null | undefined>
+): Promise<Array<string | null>> {
+  const ttl = getDefaultSignedUrlTtl();
+  const results: Array<string | null> = refs.map((ref) =>
+    !ref || !ref.trim() ? (ref ?? null) : ref
+  );
+  const byBucket = new Map<string, Map<string, number[]>>();
+
+  refs.forEach((ref, idx) => {
+    if (!ref || !ref.trim()) return;
+    const parsed = parseStorageRef(ref);
+    if (!parsed) return;
+    const [bucket, key] = parsed;
+    const cacheKey = `${bucket}/${key}:${ttl}`;
+    const cached = getCachedSignedUrl(cacheKey);
+    if (cached) {
+      results[idx] = cached;
+      return;
+    }
+    let keyMap = byBucket.get(bucket);
+    if (!keyMap) {
+      keyMap = new Map<string, number[]>();
+      byBucket.set(bucket, keyMap);
+    }
+    const indices = keyMap.get(key);
+    if (indices) {
+      indices.push(idx);
+    } else {
+      keyMap.set(key, [idx]);
+    }
+  });
+
+  if (byBucket.size === 0) return results;
+
+  const supabase = getSupabaseAdmin();
+  await Promise.all(
+    Array.from(byBucket.entries()).map(async ([bucket, keyMap]) => {
+      const keys = Array.from(keyMap.keys());
+      try {
+        const { data, error } = await supabase.storage
+          .from(bucket)
+          .createSignedUrls(keys, ttl);
+        if (error || !Array.isArray(data)) return;
+        for (const item of data) {
+          if (!item?.path || !item.signedUrl) continue;
+          const normalized = normalizeSignedPath(item.signedUrl);
+          setCachedSignedUrl(`${bucket}/${item.path}:${ttl}`, normalized, ttl);
+          const indices = keyMap.get(item.path);
+          if (indices) {
+            for (const idx of indices) {
+              results[idx] = normalized;
+            }
+          }
+        }
+      } catch {
+      }
+    })
+  );
+
+  return results;
 }

@@ -1,6 +1,6 @@
 import type { DbUser } from './auth';
 import { ApiError } from './errors';
-import { resolveSignedUrl } from './storage';
+import { resolveSignedUrl, resolveSignedUrls } from './storage';
 import { getSupabaseAdmin } from './supabase';
 
 export interface ResourceRow {
@@ -69,15 +69,12 @@ export async function resolveResource(
   return data as unknown as ResourceRow;
 }
 
-export async function toResourceResponse(
+function formatResourceDto(
   r: ResourceRow,
-  currentUser: DbUser | null
+  currentUser: DbUser | null,
+  fileUrl: string | null,
+  previewImageUrl: string | null
 ) {
-  const [fileUrl, previewImageUrl] = await Promise.all([
-    resolveSignedUrl(r.file_url),
-    resolveSignedUrl(r.preview_image_url),
-  ]);
-
   const course = unwrap(r.courses);
   const uploader = unwrap(r.users);
 
@@ -106,4 +103,35 @@ export async function toResourceResponse(
         currentUser.role === 'ADMIN'),
     createdAt: r.created_at,
   };
+}
+
+export async function toResourceResponse(
+  r: ResourceRow,
+  currentUser: DbUser | null
+) {
+  const [fileUrl, previewImageUrl] = await Promise.all([
+    resolveSignedUrl(r.file_url),
+    resolveSignedUrl(r.preview_image_url),
+  ]);
+  return formatResourceDto(r, currentUser, fileUrl, previewImageUrl);
+}
+
+export async function toResourceResponses(
+  rows: ResourceRow[],
+  currentUser: DbUser | null
+) {
+  if (!rows.length) return [];
+  const refs: Array<string | null> = [];
+  for (const r of rows) {
+    refs.push(r.file_url, r.preview_image_url);
+  }
+  const signed = await resolveSignedUrls(refs);
+  return rows.map((r, idx) =>
+    formatResourceDto(
+      r,
+      currentUser,
+      signed[idx * 2] ?? null,
+      signed[idx * 2 + 1] ?? null
+    )
+  );
 }

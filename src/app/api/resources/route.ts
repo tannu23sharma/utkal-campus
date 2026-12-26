@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument } from 'pdf-lib';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
-import { RESOURCE_SELECT, toResourceResponse } from '@/lib/resourceService';
+import {
+  RESOURCE_SELECT,
+  toResourceResponse,
+  toResourceResponses,
+} from '@/lib/resourceService';
 import type { ResourceRow } from '@/lib/resourceService';
 import {
   deleteStorageRef,
@@ -95,9 +99,7 @@ export async function GET(req: NextRequest) {
     }
 
     const rows = (data || []) as unknown as ResourceRow[];
-    return NextResponse.json(
-      await Promise.all(rows.map((r) => toResourceResponse(r, currentUser)))
-    );
+    return NextResponse.json(await toResourceResponses(rows, currentUser));
   } catch (err) {
     return handleApiError(err);
   }
