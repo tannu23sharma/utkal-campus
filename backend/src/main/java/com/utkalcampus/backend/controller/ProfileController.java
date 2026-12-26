@@ -139,13 +139,26 @@ public class ProfileController {
     }
 
     private UserProfileResponse buildProfileResponse(User user, User viewer) {
+        boolean self = user.getId().equals(viewer.getId());
+        boolean canView = self || !"STUDENT".equals(viewer.getRole().name())
+                || "ALL".equals(user.getProfileVisibility())
+                || ("DEPARTMENT".equals(user.getProfileVisibility())
+                && user.getDepartment() != null && user.getDepartment().equals(viewer.getDepartment()));
+
         List<PostResponse> myPosts = postRepository.findByAuthorIdOrderByCreatedAtDesc(user.getId())
                 .stream()
+                .filter(p -> self || !p.isAnonymous())
+                .filter(x -> canView)
+                .filter(p -> !p.isHidden())
+                .filter(p -> p.getVisibility() != com.utkalcampus.backend.entity.PostVisibility.DEPARTMENT
+                        || p.getAuthor().getId().equals(viewer.getId())
+                        || (p.getDepartment() != null && p.getDepartment().equals(viewer.getDepartment())))
                 .map(p -> toPostResponse(p, viewer))
                 .toList();
 
         List<ResourceResponse> myResources = resourceRepository.findByUploadedByIdOrderByCreatedAtDesc(user.getId())
                 .stream()
+                .filter(x -> canView)
                 .map(r -> toResourceResponse(r, viewer))
                 .toList();
         return new UserProfileResponse(
@@ -153,9 +166,9 @@ public class ProfileController {
                 user.getCampusId(),
                 user.getUsername(),
                 user.getFullName(),
-                user.getBio(),
-                user.getProfilePictureUrl(),
-                user.getBannerImageUrl(),
+                canView ? user.getBio() : null,
+                self ? user.getProfilePictureUrl() : user.publicPhoto(),
+                canView ? user.getBannerImageUrl() : null,
                 user.getDepartment(),
                 user.getCourse(),
                 user.getStartingYear(),
@@ -231,14 +244,16 @@ public class ProfileController {
                 post.getAuthor().getId(),
                 post.getAuthor().getUsername(),
                 post.isAnonymous() ? "Anonymous Student (You)" : post.getAuthor().getFullName(),
-                post.isAnonymous() ? null : post.getAuthor().getProfilePictureUrl(),
+                post.isAnonymous() ? null : post.getAuthor().publicPhoto(),
                 post.getLostFoundStatus(),
                 post.getImageUrl(),
                 likes,
                 comments,
                 likedByMe,
-                true,
-                post.getCreatedAt()
+                post.getAuthor().getId().equals(currentUser.getId()),
+                post.getCreatedAt(),
+                post.getAnnouncementType(),
+                post.isPinned()
         );
     }
     private ResourceResponse toResourceResponse(AcademicResource r, User currentUser) {
@@ -252,8 +267,8 @@ public class ProfileController {
                 r.getAcademicYear(),
                 r.getFileUrl(),
                 r.getOriginalFileName(),
-                currentUser.getFullName(),
-                true,
+                r.getUploadedBy().getFullName(),
+                r.getUploadedBy().getId().equals(currentUser.getId()),
                 r.getCreatedAt()
         );
     }

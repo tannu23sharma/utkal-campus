@@ -102,7 +102,7 @@ public class SecuritySettingsController {
         emailService.sendPasswordOtpEmail(user.getEmail(), user.getFullName(), code);
         return ResponseEntity.ok(Map.of(
                 "email", user.getEmail(),
-                "message", "Verification code sent to " + user.getEmail()
+                "message", "Verification code sent to " + user.getEmail() + ". Check your spam folder too."
         ));
     }
 

@@ -6,24 +6,10 @@ import { AnnouncementsSkeleton } from './Skeletons';
 import ActionBar from './ActionBar';
 import UrlPreviewCard from './UrlPreviewCard';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
-
+import { setBookmark } from '../utils/bookmarks';
 function classifyNotice(post) {
-    const text = `${post.title || ''} ${post.content || ''}`.toLowerCase();
-    let category = 'General';
-    if (/\b(exam|internal|mid-sem|semester|timetable|schedule|result)\b/.test(text)) {
-        category = 'Exam';
-    } else if (/\b(holiday|closed|vacation|festival)\b/.test(text)) {
-        category = 'Holiday';
-    } else if (/\b(meetup|workshop|hackathon|seminar|event|fest)\b/.test(text)) {
-        category = 'Event';
-    } else if (post.visibility === 'DEPARTMENT') {
-        category = 'Department';
-    }
-
-    const isPinned =
-        Boolean(post.isPinned) ||
-        /\b(urgent|deadline|exam|timetable|mandatory)\b/.test(text);
-
+    const category = post.announcementType || 'General';
+    const isPinned = Boolean(post.pinned);
     const scope =
         post.visibility === 'DEPARTMENT' && post.department
             ? post.department
@@ -47,6 +33,17 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
     const [bookmarkedIds, setBookmarkedIds] = useState(() =>
         JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]')
     );
+    const role = JSON.parse(localStorage.getItem('user') || 'null')?.role;
+    const isStaff = role === 'ADMIN' || role === 'MODERATOR';
+
+    const updateNotice = async (id, type, pinned) => {
+        try {
+            await api.patch(`/moderation/announcements/${id}`, { type, pinned });
+            fetchAnnouncements();
+        } catch {
+            alert('Could not update the announcement.');
+        }
+    };
     const [visibleCount, setVisibleCount] = useState(20);
     const sentinelRef = useRef(null);
 
@@ -102,6 +99,7 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
     };
 
     const handleToggleBookmark = (id) => {
+        setBookmark(id, !bookmarkedIds.includes(id));
         setBookmarkedIds((prev) => {
             const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
             localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
@@ -113,10 +111,11 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
         setLoading(true);
         setError('');
         try {
-            const { data } = await api.get('/posts', {
-                params: { visibility: 'GLOBAL', category: 'ANNOUNCEMENT' },
-            });
-            setPosts(Array.isArray(data) ? data : []);
+            const results = await Promise.all(['GLOBAL', 'DEPARTMENT'].map((visibility) =>
+                api.get('/posts', { params: { visibility, category: 'ANNOUNCEMENT' } })
+            ));
+            setPosts(results.flatMap((r) => r.data)
+                .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to load announcements.');
         } finally {
@@ -238,6 +237,25 @@ export default function AnnouncementsPage({ searchQuery = '' }) {
                                     {renderSafeMarkdown(notice.content)}
                                 </div>
                                 <UrlPreviewCard text={notice.content} />
+                                {isStaff && (
+                                    <div className="flex items-center gap-3 text-xs" onClick={(e) => e.stopPropagation()}>
+                                        <select
+                                            value={category}
+                                            onChange={(e) => updateNotice(notice.id, e.target.value, isPinned)}
+                                            aria-label="Announcement type"
+                                            className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1"
+                                        >
+                                            <option>General</option>
+                                            <option>Exam</option>
+                                            <option>Event</option>
+                                            <option>Urgent</option>
+                                            <option>Important</option>
+                                        </select>
+                                        <button type="button" onClick={() => updateNotice(notice.id, category, !isPinned)} className="font-semibold text-indigo-600 dark:text-indigo-400">
+                                            {isPinned ? 'Unpin' : 'Pin'}
+                                        </button>
+                                    </div>
+                                )}
 
                                 <ActionBar
                                     liked={Boolean(notice.likedByCurrentUser)}

@@ -15,6 +15,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
         SELECT p FROM Post p
         WHERE p.visibility = :visibility
+          AND p.hidden = false
           AND (:department IS NULL OR p.department = :department)
           AND (:category IS NULL OR p.category = :category)
           AND (cast(:since as timestamp) IS NULL OR p.createdAt >= :since)
@@ -24,7 +25,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                    OR LOWER(p.content) LIKE LOWER(CONCAT('%', :search, '%'))
               )  
                
-        ORDER BY p.createdAt DESC
+        ORDER BY p.pinned DESC, p.createdAt DESC
     """)
     List<Post> findFeedPosts(
             @Param("visibility") PostVisibility visibility,
@@ -35,4 +36,5 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             );
     List<Post> findByAuthorIdOrderByCreatedAtDesc(Long authorId);
     java.util.Optional<Post> findByPublicId(String publicId);
+    List<Post> findByHiddenTrue();
 }

@@ -22,7 +22,8 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/resources")
 public class ResourceController {
-
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.utkalcampus.backend.service.B2Storage b2;
     private final AcademicResourceRepository resourceRepository;
     private final UserRepository userRepository;
 
@@ -68,8 +69,9 @@ public class ResourceController {
         }
         String storedFileName = UUID.randomUUID() + ext;
 
-        Files.copy(file.getInputStream(), Paths.get("uploads").resolve(storedFileName), StandardCopyOption.REPLACE_EXISTING);
-        String fileUrl = "http://localhost:8080/uploads/" + storedFileName;
+        //Files.copy(file.getInputStream(), Paths.get("uploads").resolve(storedFileName), StandardCopyOption.REPLACE_EXISTING);
+        b2.upload(storedFileName, file);
+        String fileUrl = "/uploads/" + storedFileName;
 
         AcademicResource resource = AcademicResource.builder()
                 .title(title.trim())

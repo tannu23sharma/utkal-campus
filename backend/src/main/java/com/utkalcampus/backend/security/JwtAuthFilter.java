@@ -37,20 +37,26 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
         String token = header.substring(7);
-        try{
+        boolean banned = false;
+        try {
             String email = jwtService.extractEmail(token);
-            if(email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                userRepository.findByEmail(email).ifPresent(user -> {
-                    if (user.isEmailVerified() && jwtService.isTokenValid(token, user.getEmail())) {
-                        var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
-                        var auth = new UsernamePasswordAuthenticationToken(user.getEmail(), null, authorities);
-                        SecurityContextHolder.getContext().setAuthentication(auth);
-                    }
-                });
+            var user = email == null ? null : userRepository.findByEmail(email).orElse(null);
+            if (user != null && user.isEmailVerified() && jwtService.isTokenValid(token, user.getEmail())) {
+                banned = user.isBanned() && !request.getRequestURI().equals("/api/appeal");
+                if (!banned) {
+                    var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
+                    SecurityContextHolder.getContext().setAuthentication(
+                            new UsernamePasswordAuthenticationToken(user.getEmail(), null, authorities));
+                }
             }
-        }catch (Exception ignored){
-                //invalid expired token leaves context unauthenticated
+        } catch (Exception ignored) {
         }
-        filterChain.doFilter(request,response);
+        if (banned) {
+            response.setStatus(403);
+            response.setContentType("application/json");
+            response.getWriter().write("{\"error\":\"BANNED\"}");
+            return;
+        }
+        filterChain.doFilter(request, response);
     }
 }

@@ -8,6 +8,7 @@ import { FloatingInput } from '../components/FloatingField';
 import ConfirmModal from '../components/ConfirmModal';
 import UrlPreviewCard from '../components/UrlPreviewCard';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
+import Attachment from '../components/Attachment';
 
 export default function AnnouncementDetail() {
     const { id } = useParams();
@@ -165,7 +166,7 @@ export default function AnnouncementDetail() {
                             {renderSafeMarkdown(notice.content)}
                         </div>
                         <UrlPreviewCard text={notice.content} />
-
+                        <Attachment url={notice.ImageUrl}/>
                         {(issuedBy || postedBy) && (
                             <div className="pt-4 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
                                 {issuedBy && (

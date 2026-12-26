@@ -16,7 +16,16 @@ import CreatePost from './pages/CreatePost';
 import CreateResource from './pages/CreateResource';
 import EditProfile from './pages/EditProfile';
 import ErrorBoundary from './components/ErrorBoundary';
+import ReportsPage from './pages/ReportsPage';
+import BannedPage from './pages/BannedPage';
+import { syncBookmarks } from './utils/bookmarks';
+import { syncSettings } from './utils/settings';
 
+function WithBookmarks({ children }) {
+    const [ready, setReady] = useState(false);
+    useEffect(() => {Promise.all([syncBookmarks(), syncSettings()]).finally(() => setReady(true)); }, []);
+    return ready ? children : null;
+}
 function ProtectedRoute({ children, requireComplete = true }) {
     const token = localStorage.getItem('token');
     const user = JSON.parse(localStorage.getItem('user') || 'null');
@@ -25,7 +34,7 @@ function ProtectedRoute({ children, requireComplete = true }) {
     if (requireComplete && user && user.profileCompleted === false) {
         return <Navigate to="/complete-profile" replace />;
     }
-    return children;
+    return <WithBookmarks>{children}</WithBookmarks>;
 }
 
 function RedirectToOwnProfile() {
@@ -63,6 +72,7 @@ export default function App() {
                 <Route path="/login" element={<Login />} />
                 <Route path="/confirm-email" element={<ConfirmEmail />} />
                 <Route path="/oauth2/callback" element={<OAuthCallback />} />
+                    <Route path="/moderation" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
                 <Route
                     path="/complete-profile"
                     element={
@@ -71,6 +81,7 @@ export default function App() {
                         </ProtectedRoute>
                     }
                 />
+                    <Route path="/banned" element={<BannedPage />} />
                 <Route
                     path="/"
                     element={

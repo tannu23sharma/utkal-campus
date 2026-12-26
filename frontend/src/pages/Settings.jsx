@@ -5,6 +5,7 @@ import { useSmartBack } from '../utils/useSmartBack';
 import api from '../api/axios';
 import ThemeToggle from '../components/ThemeToggle';
 import { clearAuthSession } from '../utils/authSession';
+import { saveSettings } from '../utils/settings';
 
 const LOCKOUT_MESSAGE = 'At least one sign-in method required';
 
@@ -40,8 +41,6 @@ function MicrosoftLogo() {
 
 const OAUTH_PROVIDERS = [
     { id: 'google', name: 'Google', Logo: GoogleLogo },
-    { id: 'github', name: 'GitHub', Logo: GitHubLogo },
-    { id: 'microsoft', name: 'Microsoft', Logo: MicrosoftLogo },
 ];
 
 const VISIBILITY_OPTIONS = [
@@ -196,17 +195,13 @@ export default function Settings() {
         };
     }, [visibilityOpen, postVisibilityOpen]);
 
-    const updatePrefs = (next) => {
-        const updated = { ...prefs, ...next };
-        setPrefs(updated);
-        localStorage.setItem('userPrefs', JSON.stringify(updated));
+    const update = (next) => {
+        setPrefs((p) => ({ ...p, ...next }));
+        setPrivacy((p) => ({ ...p, ...next }));
+        saveSettings(next).catch(() => showToast('error', 'Could not save setting.'));
     };
-
-    const updatePrivacy = (next) => {
-        const updated = { ...privacy, ...next };
-        setPrivacy(updated);
-        localStorage.setItem('userPrivacy', JSON.stringify(updated));
-    };
+    const updatePrefs = update;
+    const updatePrivacy = update;
 
     const handleLogout = () => {
         clearAuthSession();
@@ -331,16 +326,6 @@ export default function Settings() {
                         <div className="shrink-0">
                             <ThemeToggle />
                         </div>
-                    </div>
-                    <div className="min-h-[44px] flex items-center justify-between gap-4 py-2">
-                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                            Email notifications
-                        </div>
-                        <Switch
-                            checked={Boolean(prefs.emailNotifs)}
-                            onChange={(val) => updatePrefs({ emailNotifs: val })}
-                            label="Email notifications"
-                        />
                     </div>
                 </section>
 

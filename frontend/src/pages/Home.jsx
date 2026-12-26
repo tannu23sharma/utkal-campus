@@ -12,7 +12,7 @@ import SearchPage from '../components/SearchPage';
 import NotificationsPage from '../components/NotificationsPage';
 import AnnouncementsPage from '../components/AnnouncementsPage';
 import NotificationBell from '../components/NotificationBell.jsx';
-
+import { plainText } from '../utils/plainText';
 const iconProps = {
     xmlns: 'http://www.w3.org/2000/svg',
     viewBox: '0 0 24 24',
@@ -77,7 +77,10 @@ export default function Home() {
         const controller = new AbortController();
         const timer = setTimeout(async () => {
             try {
-                const { data } = await api.get('/posts', { signal: controller.signal });
+                const results = await Promise.all(['GLOBAL', 'DEPARTMENT'].map((visibility) =>
+                    api.get('/posts', { params: { visibility, search: q }, signal: controller.signal })
+                ));
+                const data = results.flatMap((r) => r.data);
                 const list = Array.isArray(data) ? data : data?.content || [];
                 const matched = list
                     .filter(
@@ -383,7 +386,7 @@ export default function Home() {
                                         className="w-full py-3 text-left hover:bg-slate-100/70 dark:hover:bg-slate-900/70 rounded-lg px-2 transition"
                                     >
                                         <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                                            {item.title || item.content}
+                                            {plainText(item.title || item.content)}
                                         </div>
                                         <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                                             {item.authorName}

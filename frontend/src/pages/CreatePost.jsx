@@ -282,11 +282,11 @@ export default function CreatePost({ mode = 'post' }) {
 
                 {imageFile && (
                     <div className="relative inline-block rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 max-w-xs">
-                        <img
-                            src={URL.createObjectURL(imageFile)}
-                            alt="Attachment preview"
-                            className="max-h-48 w-auto object-cover"
-                        />
+                        {imageFile.type === 'application/pdf' ? (
+                            <p className="pl-3 pr-10 py-3 text-xs truncate">📄 {imageFile.name}</p>
+                        ) : (
+                            <img src={URL.createObjectURL(imageFile)} alt="Attachment preview" className="max-h-48 w-auto object-cover" />
+                        )}
                         <button
                             type="button"
                             onClick={() => setImageFile(null)}
@@ -384,7 +384,7 @@ export default function CreatePost({ mode = 'post' }) {
                     <input
                         ref={fileInputRef}
                         type="file"
-                        accept="image/*"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp,.gif"
                         onChange={(e) => setImageFile(e.target.files?.[0] || null)}
                         className="hidden"
                     />

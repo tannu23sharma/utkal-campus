@@ -39,6 +39,33 @@ public class User {
     @Column(length = 160)
     private String bio;
 
+    @Builder.Default
+    @org.hibernate.annotations.ColumnDefault("'ALL'")
+    @Column(nullable = false, length = 20)
+    private String profileVisibility = "ALL";
+
+    @Builder.Default
+    @org.hibernate.annotations.ColumnDefault("'GLOBAL'")
+    @Column(nullable = false, length = 20)
+    private String defaultPostVisibility = "GLOBAL";
+
+    @Builder.Default @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean showPhoto = true;
+
+    @Builder.Default @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean emailNotifs = true;
+
+    public String publicPhoto() {
+        return showPhoto ? profilePictureUrl : null;
+    }
+
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean banned = false;
+
+    @Column(length = 1000)
+    private String appeal;
+
     @Column(columnDefinition = "TEXT")
     private String profilePictureUrl;
 

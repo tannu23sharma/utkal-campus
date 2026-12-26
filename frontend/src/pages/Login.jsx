@@ -5,30 +5,6 @@ import { FloatingInput } from '../components/FloatingField';
 import OAuthButtons from '../components/OAuthButtons';
 import { useAuthKeyboardFocus } from '../utils/useAuthKeyboardFocus';
 import { setAuthSession } from '../utils/authSession';
-
-const DEV_ACCOUNTS = [
-    {
-        id: 'dev-bironchi',
-        name: 'Biranchi Kulesika',
-        email: 'bironchi.kulesika@utkal.ac.in',
-        password: 'password123',
-        department: 'Computer Science & Applications',
-        course: 'MCA',
-        startingYear: 2024,
-        passingOutYear: 2026,
-    },
-    {
-        id: 'dev-tanu',
-        name: 'Tanu Sharma',
-        email: 'tanu.sharma@utkal.ac.in',
-        password: 'password123',
-        department: 'Computer Science & Applications',
-        course: 'MCA',
-        startingYear: 2024,
-        passingOutYear: 2026,
-    },
-];
-
 export default function Login() {
     const navigate = useNavigate();
     const [error, setError] = useState('');

@@ -171,9 +171,9 @@ export default function SearchPage() {
                         <PostCard
                             key={post.id}
                             post={post}
-                            onToggleLike={handleToggleLike}
-                            onResolve={handleResolve}
-                            onDelete={handleDelete}
+                            onToggleLike={() => handleToggleLike(post.id)}
+                            onResolve={()=> handleResolve(post.id)}
+                            onDelete={() => handleDelete(post.id)}
                         />
                     ))}
                 </div>

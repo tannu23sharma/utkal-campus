@@ -7,7 +7,7 @@ import PostCard from './PostCard';
 import ResourceCard from './ResourceCard';
 import ConfirmModal from './ConfirmModal';
 import { ProfileSkeleton } from './Skeletons';
-
+import BanButton from './BanButton';
 const ImageGalleryModal = lazy(() => import('./ImageGalleryModal'));
 
 export default function UserProfile() {
@@ -97,13 +97,9 @@ export default function UserProfile() {
                 }).catch(() => {});
             }
 
-            const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
-            if (isSelfResponse && savedIds.length > 0) {
-                const [global, dept] = await Promise.all(
-                    ['GLOBAL', 'DEPARTMENT'].map((visibility) => api.get('/posts', { params: { visibility } }))
-                );
-                const all = new Map([...global.data, ...dept.data].map((p) => [p.id, p]));
-                setBookmarkedPosts(savedIds.map((id) => all.get(id)).filter(Boolean).reverse());
+            if (isSelfResponse) {
+                const { data: saved } = await api.get('/posts/bookmarks');
+                setBookmarkedPosts(saved);
             } else {
                 setBookmarkedPosts([]);
             }
@@ -330,6 +326,10 @@ export default function UserProfile() {
                     <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
                         {profile.fullName}
                     </h2>
+                    {!isOwnProfile && profile.role !== 'ADMIN' &&
+                        JSON.parse(localStorage.getItem('user') || 'null')?.role === 'ADMIN' && (
+                            <BanButton userId={profile.id} />
+                        )}
                     {profile.bio && (
                         <p className="pt-0.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
                             {profile.bio}

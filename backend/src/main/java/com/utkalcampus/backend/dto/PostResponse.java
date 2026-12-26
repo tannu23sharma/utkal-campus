@@ -25,5 +25,7 @@ public record PostResponse (
     long commentCount,
     boolean likedByCurrentUser,
     boolean isAuthor,
-    LocalDateTime createdAt
+    LocalDateTime createdAt,
+    String announcementType,
+    boolean pinned
 ){}

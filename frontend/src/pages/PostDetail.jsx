@@ -7,7 +7,9 @@ import { formatRelativeTime } from '../utils/formatTime';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
 import ConfirmModal from '../components/ConfirmModal';
 import UrlPreviewCard from '../components/UrlPreviewCard';
-
+import Attachment from '../components/Attachment';
+import { reportPost } from '../utils/reportPost';
+import { setBookmark } from '../utils/bookmarks';
 export default function PostDetail() {
     const { postId } = useParams();
     const navigate = useNavigate();
@@ -37,7 +39,7 @@ export default function PostDetail() {
         const saved = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
         const next = bookmarked ? saved.filter((x) => x !== id) : [...saved, id];
         localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
-        if (!bookmarked) api.post(`/posts/${id}/bookmark`).catch(() => {});
+        setBookmark(id, !bookmarked);
         setBookmarked(!bookmarked);
     };
     const [menuOpen, setMenuOpen] = useState(false);
@@ -136,14 +138,10 @@ export default function PostDetail() {
         if (post) return;
         setLoadingPost(true);
         try {
-            const { data } = await api.get('/posts');
-            const list = Array.isArray(data) ? data : data?.content || [];
-            const found = list.find((p) => String(p.id) === String(postId));
-            if (found) {
-                setPost(found);
-                setLiked(Boolean(found.likedByCurrentUser));
-                setLikeCount(found.likeCount ?? 0);
-            }
+            const { data } = await api.get(`/posts/${postId}`);
+            setPost(data);
+            setLiked(Boolean(data.likedByCurrentUser));
+            setLikeCount(data.likeCount ?? 0);
         } catch {
             // handled by comments/empty state
         } finally {
@@ -455,7 +453,7 @@ export default function PostDetail() {
                                                     type="button"
                                                     onClick={() => {
                                                         setMenuOpen(false);
-                                                        alert('Post reported. Thank you for helping keep Utkal Campus safe.');
+                                                        reportPost(post.id);
                                                     }}
                                                     className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                                                 >
@@ -472,6 +470,7 @@ export default function PostDetail() {
                             {renderSafeMarkdown(post.content)}
                         </p>
                         <UrlPreviewCard text={post.content} />
+                        <Attachment url={post.imageUrl}/>
                         <div className="pt-2 flex items-center justify-between text-xs">
                             <button
                                 type="button"

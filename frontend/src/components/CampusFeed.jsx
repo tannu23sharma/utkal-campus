@@ -31,6 +31,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
             const params = {
                 visibility,
                 category: categoryFilter === 'LOST_AND_FOUND' ? 'LOST_AND_FOUND' : 'QUESTION',
+                search: searchQuery,
             };
             const { data } = await api.get('/posts', { params });
             setPosts(data);
@@ -44,7 +45,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
     useEffect(() => {
         const timer = setTimeout(() => fetchPosts(), 250);
         return () => clearTimeout(timer);
-    }, [visibility, category]);
+    }, [visibility, category, searchQuery]);
 
     const handleCreatePost = async (e) => {
         e.preventDefault();

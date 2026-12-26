@@ -8,6 +8,8 @@ import ConfirmModal from './ConfirmModal';
 import UrlPreviewCard from './UrlPreviewCard';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
 import PostEditor from './PostEditor';
+import { reportPost } from '../utils/reportPost';
+import { setBookmark } from '../utils/bookmarks';
 
 const BADGE_COLORS = {
     ANNOUNCEMENT: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
@@ -96,9 +98,7 @@ export default function PostCard({
         const saved = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]');
         const next = bookmarked ? saved.filter((id) => id !== post.id) : [...saved, post.id];
         localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
-        if (!bookmarked) {
-            api.post(`/posts/${post.id}/bookmark`).catch(() => {});
-        }
+        setBookmark(post.id, !bookmarked);
         setBookmarked(!bookmarked);
     };
     const [editTitle, setEditTitle] = useState(post.title);
@@ -246,6 +246,24 @@ export default function PostCard({
                         </button>
                         {showMenu && (
                             <div className="absolute right-0 top-8 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
+                                {['ADMIN', 'MODERATOR'].includes(JSON.parse(localStorage.getItem('user') || 'null')?.role) && (
+                                    <>
+                                        <button type="button" className="w-full text-left px-3.5 py-2" onClick={async () => {
+                                            setShowMenu(false);
+                                            try {
+                                                await api.post(`/moderation/posts/${post.id}/hide`);
+                                                window.location.reload();
+                                            } catch {
+                                                alert('Could not hide the post.');
+                                            }
+                                        }}>
+                                            Hide post
+                                        </button>
+                                        <button type="button" className="w-full text-left px-3.5 py-2" onClick={() => navigate('/moderation')}>
+                                            Moderation page
+                                        </button>
+                                    </>
+                                )}
                                 {post.isAuthor ? (
                                     <>
                                         {post.category === 'LOST_AND_FOUND' && post.lostFoundStatus === 'PENDING' && (
@@ -290,10 +308,7 @@ export default function PostCard({
                                         type="button"
                                         onClick={() => {
                                             setShowMenu(false);
-                                            const reason = window.prompt('Why are you reporting this post?');
-                                            if (reason && reason.trim()) {
-                                                alert('Post reported. Thank you for helping keep Utkal Campus safe.');
-                                            }
+                                            reportPost(post.id);
                                         }}
                                         className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                                     >
@@ -304,6 +319,18 @@ export default function PostCard({
                         )}
                     </div>
                 </div>
+
+                {post.category === 'LOST_AND_FOUND' && (
+                    <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${
+                            post.lostFoundStatus === 'RESOLVED'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        }`}
+                    >
+                {post.lostFoundStatus === 'RESOLVED' ? '✓ Resolved' : 'Unresolved'}
+                    </span>
+                )}
 
                 {editing ? (
                     <form onSubmit={handleSaveEdit} onClick={(e) => e.stopPropagation()} className="space-y-2.5">

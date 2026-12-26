@@ -41,6 +41,14 @@ public class Post {
     @Column(nullable = false, columnDefinition = "Text")
     private String content;
 
+    private String announcementType;
+
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean pinned;
+
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean hidden;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PostCategory category;

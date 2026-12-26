@@ -26,7 +26,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/posts")
 public class PostController {
-
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.utkalcampus.backend.service.B2Storage b2;
     private final NotificationRepository notificationRepository;
     private final PostRepository postRepository;
     private final PostLikeRepository postLikeRepository;
@@ -88,12 +89,13 @@ public class PostController {
             if (originalName != null && originalName.contains(".")) {
                 ext = originalName.substring(originalName.lastIndexOf("."));
             }
-            if (!Set.of(".jpg", ".jpeg", ".png", ".webp", ".gif").contains(ext.toLowerCase())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only images are allowed");
+            if (!Set.of(".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif").contains(ext.toLowerCase())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only images or PDF files are allowed");
             }
             String fileName = UUID.randomUUID() + ext;
-            Files.copy(image.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-            savedImageUrl = "http://localhost:8080/uploads/" + fileName;
+            //Files.copy(image.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+            b2.upload(fileName, image);
+            savedImageUrl = "/uploads/" + fileName;
         }
 
         LostFoundStatus initialStatus = (category == PostCategory.LOST_AND_FOUND)
@@ -126,7 +128,11 @@ public class PostController {
             Authentication auth
     ) {
         User currentUser = getCurrentUser(auth);
-        String deptFilter = (visibility == PostVisibility.DEPARTMENT) ? currentUser.getDepartment() : null;
+        String deptFilter = null;
+        if (visibility == PostVisibility.DEPARTMENT) {
+            deptFilter = currentUser.getDepartment();
+            if (deptFilter == null || deptFilter.isBlank()) return java.util.List.of();
+        }
         String trimmedSearch = (search != null) ? search.trim() : null;
         java.time.LocalDateTime since = switch (timeframe.toUpperCase()) {
             case "WEEK" -> java.time.LocalDateTime.now().minusWeeks(1);
@@ -154,6 +160,13 @@ public class PostController {
                 .postId(post.getId())
                 .build());
     }
+    @GetMapping("/{postId}")
+    public PostResponse getPost(@PathVariable Long postId, Authentication auth) {
+        User currentUser = getCurrentUser(auth);
+        Post post = postRepository.findById(postId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        return toPostResponse(post, currentUser);
+    }
     // 3. Toggle Like on a Post
     @PostMapping("/{postId}/like")
     @Transactional
@@ -178,15 +191,38 @@ public class PostController {
     }
 
     // 3b. Notify Post Author on Bookmark
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.utkalcampus.backend.repository.PostBookmarkRepository bookmarks;
+
     @PostMapping("/{postId}/bookmark")
     @Transactional
-    public Map<String, String> notifyBookmark(@PathVariable Long postId, Authentication auth) {
-        User currentUser = getCurrentUser(auth);
+    public void addBookmark(@PathVariable Long postId, Authentication auth) {
+        User user = getCurrentUser(auth);
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        if (bookmarks.findByUserIdAndPostId(user.getId(), postId).isEmpty()) {
+            bookmarks.save(new com.utkalcampus.backend.entity.PostBookmark(null, user.getId(), postId));
+            notifyUser(post.getAuthor(), user, " bookmarked your post ", post);
+        }
+    }
 
-        notifyUser(post.getAuthor(), currentUser, " bookmarked your post ", post);
-        return Map.of("status", "ok");
+    @DeleteMapping("/{postId}/bookmark")
+    @Transactional
+    public void removeBookmark(@PathVariable Long postId, Authentication auth) {
+        bookmarks.findByUserIdAndPostId(getCurrentUser(auth).getId(), postId).ifPresent(bookmarks::delete);
+    }
+
+    @GetMapping("/bookmarks")
+    public java.util.List<PostResponse> myBookmarks(Authentication auth) {
+        User user = getCurrentUser(auth);
+        return bookmarks.findByUserIdOrderByIdDesc(user.getId()).stream()
+                .flatMap(b -> postRepository.findById(b.getPostId()).stream())
+                .filter(p -> !p.isHidden())
+                .filter(p -> p.getVisibility() != com.utkalcampus.backend.entity.PostVisibility.DEPARTMENT
+                        || p.getAuthor().getId().equals(user.getId())
+                        || (p.getDepartment() != null && p.getDepartment().equals(user.getDepartment())))
+                .map(p -> toPostResponse(p, user))
+                .toList();
     }
 
     // 4. Get Replies/Comments for a Post
@@ -254,8 +290,8 @@ public class PostController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported file type");
             }
             String fileName = UUID.randomUUID() + ext;
-            Files.copy(file.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-
+            //Files.copy(file.getInputStream(), Paths.get("uploads").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+            b2.upload(fileName, file);
             uploaded.add(new MediaAttachment(
                     "/uploads/" + fileName,
                     isVideo ? "video" : "image",
@@ -364,7 +400,7 @@ public class PostController {
                 c.getAuthor().getId(),
                 c.getAuthor().getUsername(),
                 c.getAuthor().getFullName(),
-                c.getAuthor().getProfilePictureUrl(),
+                c.getAuthor().publicPhoto(),
                 c.getReplyToName(),
                 c.getParentComment() != null ? c.getParentComment().getId() : null,
                 isAuthor,
@@ -494,8 +530,9 @@ public class PostController {
             if (idx != -1) {
                 String fileName = url.substring(idx + "/uploads/".length());
                 try {
-                    Files.deleteIfExists(Paths.get("uploads").resolve(fileName));
-                } catch (IOException ignored) {}
+                    b2.delete(fileName);
+                    //Files.deleteIfExists(Paths.get("uploads").resolve(fileName));
+                } catch (RuntimeException ignored) {}
             }
             post.setImageUrl(null);
         }
@@ -521,14 +558,16 @@ public class PostController {
                 post.getAuthor().getId(),
                 post.getAuthor().getUsername(),
                 post.getAuthor().getFullName(),
-                post.getAuthor().getProfilePictureUrl(),
+                post.getAuthor().publicPhoto(),
                 post.getLostFoundStatus(),
                 post.getImageUrl(),
                 likes,
                 comments,
                 likedByMe,
                 isAuthor,
-                post.getCreatedAt()
+                post.getCreatedAt(),
+                post.getAnnouncementType(),
+                post.isPinned()
         );
     }
 }

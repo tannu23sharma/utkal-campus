@@ -11,4 +11,10 @@ api.interceptors.request.use((config)=>{
     }
     return config;
 });
+api.interceptors.response.use(undefined, (error) => {
+    if (error.response?.data?.error === 'BANNED' && window.location.pathname !== '/banned') {
+        window.location.assign('/banned');
+    }
+    return Promise.reject(error);
+});
 export default api;
