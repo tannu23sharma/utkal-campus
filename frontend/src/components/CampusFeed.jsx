@@ -23,7 +23,6 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
     const postsRef = useRef(posts);
     postsRef.current = posts;
 
-    // Composer state
     const [showComposer, setShowComposer] = useState(false);
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
@@ -147,17 +146,20 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
                 )
             );
         } catch {
-            // Ignore transient errors
         }
     };
 
-    const handleResolve = async (postId) => {
+    const handleResolve = async (postId, status = 'RESOLVED') => {
         try {
-            const { data } = await api.patch(`/posts/${postId}/resolve`);
-            setPosts((prev) => prev.map((p) => (p.id === postId ? data : p)));
-            toast.success('Marked as resolved.');
+            const { data } = await api.patch(`/posts/${postId}/resolve`, { status });
+            setPosts((prev) => {
+                const updated = prev.map((p) => (p.id === postId ? data : p));
+                setFeedCache(cacheKey, { items: updated });
+                return updated;
+            });
+            toast.success(status === 'RESOLVED' ? 'Marked as resolved.' : 'Item reopened.');
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Could not mark as resolved.');
+            toast.error(err.safeError?.message || 'Could not update status.');
         }
     };
 
@@ -213,7 +215,6 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
                 plural={categoryFilter === 'LOST_AND_FOUND' ? 'new items' : 'new posts'}
                 onApply={applyBufferedPosts}
             />
-            {/* Post List */}
             {loading ? (
                 <PostListSkeleton count={4} />
             ) : posts.filter((p) => {
@@ -256,7 +257,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }) 
                             key={post.id}
                             post={post}
                             onToggleLike={() => handleToggleLike(post.id)}
-                            onResolve={() => handleResolve(post.id)}
+                            onResolve={(nextStatus) => handleResolve(post.id, nextStatus)}
                             onDelete={() => handleDelete(post.id)}
                             onPostUpdated={(updated) =>
                                 setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))

@@ -198,16 +198,21 @@ public class ProfileController {
         user.setFullName(nextName);
         String nextBio = req.bio() != null ? req.bio().trim() : "";
         user.setBio(nextBio.isEmpty() ? null : nextBio);
-        var validCourse = courseRepository.findByIdAndIsActiveTrue(req.courseId())
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "Please select a valid Utkal University course."
-                ));
-        user.setCourseEntity(validCourse);
-        user.setDepartmentEntity(validCourse.getDepartment());
+        if (req.courseId() != null) {
+            var validCourse = courseRepository.findByIdAndIsActiveTrue(req.courseId())
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "Please select a valid Utkal University course."
+                    ));
+            user.setCourseEntity(validCourse);
+            user.setDepartmentEntity(validCourse.getDepartment());
+            user.setProfileCompleted(true);
+        } else {
+            user.setCourseEntity(null);
+            user.setDepartmentEntity(null);
+        }
         user.setStartingYear(req.startingYear());
         user.setPassingOutYear(req.passingOutYear());
-        user.setProfileCompleted(true);
         userRepository.save(user);
 
         return getMyProfile(auth);

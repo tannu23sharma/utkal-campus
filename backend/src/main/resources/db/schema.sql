@@ -130,7 +130,7 @@ CREATE TABLE posts (
         announcement_tag IS NULL OR announcement_tag IN ('GENERAL', 'EXAM', 'ACADEMIC', 'EVENT', 'HOLIDAY', 'NOTICE', 'URGENT')
     ),
     CONSTRAINT posts_lost_found_status_check CHECK (
-        lost_found_status IS NULL OR lost_found_status IN ('PENDING', 'RESOLVED')
+        lost_found_status IS NULL OR lost_found_status IN ('LOST', 'FOUND', 'RESOLVED')
     )
 );
 
@@ -346,3 +346,64 @@ CREATE POLICY notifications_update_own ON notifications FOR UPDATE TO authentica
     WITH CHECK (recipient_id IN (SELECT id FROM users WHERE auth_uid = (select auth.uid())));
 CREATE POLICY notifications_delete_own ON notifications FOR DELETE TO authenticated
     USING (recipient_id IN (SELECT id FROM users WHERE auth_uid = (select auth.uid())));
+
+CREATE OR REPLACE FUNCTION auth.handle_new_user() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    raw_name text;
+    base_handle text;
+    candidate text;
+    suffix int := 2;
+BEGIN
+    raw_name := COALESCE(
+        NULLIF(trim(NEW.raw_user_meta_data ->> 'full_name'), ''),
+        NULLIF(trim(NEW.raw_user_meta_data ->> 'name'), ''),
+        NULLIF(split_part(COALESCE(NEW.email, ''), '@', 1), ''),
+        'Student'
+    );
+    base_handle := regexp_replace(lower(raw_name), '[^a-z0-9]', '', 'g');
+    IF base_handle = '' THEN
+        base_handle := 'student';
+    END IF;
+    candidate := base_handle;
+    WHILE EXISTS (SELECT 1 FROM public.users WHERE username = candidate) LOOP
+        candidate := base_handle || suffix::text;
+        suffix := suffix + 1;
+    END LOOP;
+
+    INSERT INTO public.users (
+        auth_uid, email, full_name, username, role,
+        profile_completed, email_verified, password_login_enabled,
+        course_id, department_id
+    ) VALUES (
+        NEW.id,
+        lower(trim(NEW.email)),
+        raw_name,
+        candidate,
+        'STUDENT',
+        false,
+        true,
+        false,
+        NULL,
+        NULL
+    )
+    ON CONFLICT (email) DO UPDATE SET
+        auth_uid = COALESCE(public.users.auth_uid, EXCLUDED.auth_uid),
+        email_verified = true;
+
+    RETURN NEW;
+END;
+$$;
+
+DO $$
+BEGIN
+    IF to_regclass('auth.users') IS NOT NULL THEN
+        DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+        CREATE TRIGGER on_auth_user_created
+            AFTER INSERT ON auth.users
+            FOR EACH ROW EXECUTE FUNCTION auth.handle_new_user();
+    END IF;
+END $$;

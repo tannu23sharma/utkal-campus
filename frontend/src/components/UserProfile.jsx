@@ -354,14 +354,11 @@ export default function UserProfile() {
                             {profile.bio}
                         </p>
                     )}
+                    {(profile.course || profile.department || profile.startingYear || profile.passingOutYear) && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                        {profile.course && (
-                            <>
-                                <span>{profile.course}</span>
-                                <span>·</span>
-                            </>
-                        )}
-                        <span>{profile.department || 'Department not set'}</span>
+                        {profile.course && <span>{profile.course}</span>}
+                        {profile.course && profile.department && <span>·</span>}
+                        {profile.department && <span>{profile.department}</span>}
                         {(profile.startingYear || profile.passingOutYear) && (
                             <>
                                 <span>·</span>
@@ -371,6 +368,7 @@ export default function UserProfile() {
                             </>
                         )}
                     </div>
+                    )}
                 </div>
             </div>
 

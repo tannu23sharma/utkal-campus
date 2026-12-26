@@ -3,7 +3,19 @@ import api from '../api/axios';
 import { formatRelativeTime } from '../utils/formatTime';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MenuDotsLinearIcon, ShareLinearIcon } from '@solar-icons/react';
+import {
+    BookmarkBoldIcon,
+    BookmarkLinearIcon,
+    ChatRoundDotsLinearIcon,
+    CheckCircleLinearIcon,
+    DangerCircleLinearIcon,
+    EyeLinearIcon,
+    HeartBoldIcon,
+    HeartLinearIcon,
+    MapPointLinearIcon,
+    MenuDotsLinearIcon,
+    ShareLinearIcon,
+} from '@solar-icons/react';
 import ConfirmModal from './ConfirmModal';
 import UrlPreviewCard from './UrlPreviewCard';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
@@ -13,11 +25,46 @@ import Avatar from './Avatar';
 import InlineAuthorRow from './InlineAuthorRow';
 import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
-const BADGE_COLORS = {
-    ANNOUNCEMENT: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-    QUESTION: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
-    LOST_AND_FOUND: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300',
+const LOST_FOUND_META = {
+    LOST: {
+        label: 'Lost',
+        surface: 'bg-rose-50/60 dark:bg-rose-950/20',
+        badge: 'bg-rose-100/80 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
+        Icon: DangerCircleLinearIcon,
+    },
+    FOUND: {
+        label: 'Found',
+        surface: 'bg-sky-50/60 dark:bg-sky-950/20',
+        badge: 'bg-sky-100/80 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+        Icon: EyeLinearIcon,
+    },
+    RESOLVED: {
+        label: 'Resolved',
+        surface: 'bg-emerald-50/60 dark:bg-emerald-950/20',
+        badge: 'bg-emerald-100/80 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+        Icon: CheckCircleLinearIcon,
+    },
 };
+
+function parseLostFoundDetails(post) {
+    const title = post.title || '';
+    const isFoundPrefix = /^\[FOUND\]/i.test(title);
+    const statusKey =
+        post.lostFoundStatus === 'RESOLVED'
+            ? 'RESOLVED'
+            : post.lostFoundStatus === 'FOUND' || isFoundPrefix
+              ? 'FOUND'
+              : 'LOST';
+    const itemName = title.replace(/^\[(LOST|FOUND|RESOLVED)\]\s*/i, '').trim() || 'Lost & Found Item';
+    const rawContent = post.content || '';
+    const locationMatch = rawContent.match(/(?:^|\n)\s*Location:\s*(.+)/i);
+    const location = locationMatch ? locationMatch[1].trim() : '';
+    const messageBody = rawContent
+        .replace(/(?:^|\n)\s*Location:\s*.+/gi, '')
+        .trim();
+    const reopenStatus = isFoundPrefix ? 'FOUND' : 'LOST';
+    return { statusKey, itemName, location, messageBody, reopenStatus };
+}
 
 
 export default function PostCard({
@@ -105,12 +152,17 @@ export default function PostCard({
         }
     };
 
+    const isLostFound = post.category === 'LOST_AND_FOUND';
+    const lfDetails = isLostFound ? parseLostFoundDetails(post) : null;
+    const lfStyle = lfDetails ? LOST_FOUND_META[lfDetails.statusKey] : null;
+
     return (
         <article
             onClick={() => navigate(getItemSharePath(post), { state: { post } })}
-            className="py-2.5 px-2 sm:px-3 border-b border-slate-100 dark:border-slate-800/80 flex items-start gap-3 cursor-pointer"
+            className={`py-2.5 px-2 sm:px-3 border-b border-slate-100 dark:border-slate-800/80 flex items-start gap-3 cursor-pointer ${
+                lfStyle ? `${lfStyle.surface} rounded-xl mb-1.5 border-b-0` : ''
+            }`}
         >
-            {/* Left Avatar */}
             <div className="flex flex-col items-center shrink-0">
                 <Avatar
                     src={post.authorAvatarUrl}
@@ -130,9 +182,7 @@ export default function PostCard({
                 )}
             </div>
 
-            {/* Right Content Column */}
             <div className="flex-1 min-w-0">
-                {/* Author + Time + Overflow Menu */}
                 <div className="flex items-start justify-between gap-2 min-w-0">
                     <InlineAuthorRow
                         name={post.authorName || 'Student'}
@@ -158,12 +208,12 @@ export default function PostCard({
                             <div className="absolute right-0 top-8 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
                                 {post.isAuthor ? (
                                     <>
-                                        {post.category === 'LOST_AND_FOUND' && post.lostFoundStatus === 'PENDING' && (
+                                        {post.category === 'LOST_AND_FOUND' && post.lostFoundStatus !== 'RESOLVED' && (
                                             <button
                                                 type="button"
                                                 onClick={() => {
                                                     setShowMenu(false);
-                                                    onResolve();
+                                                    onResolve('RESOLVED');
                                                 }}
                                                 className="w-full text-left px-3.5 py-2 text-emerald-600 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                                             >
@@ -202,7 +252,43 @@ export default function PostCard({
                 </div>
 
                 <div>
-                    {(() => {
+                {lfDetails && lfStyle ? (
+                    <div className="mt-1 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${lfStyle.badge}`}>
+                                <lfStyle.Icon className="w-3.5 h-3.5 shrink-0" />
+                                <span>{lfStyle.label}</span>
+                            </span>
+                            {post.isAuthor && onResolve && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onResolve(lfDetails.statusKey === 'RESOLVED' ? lfDetails.reopenStatus : 'RESOLVED');
+                                    }}
+                                    className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-300 px-2 py-0.5 rounded-full bg-white/70 dark:bg-slate-900/60 transition"
+                                >
+                                    {lfDetails.statusKey === 'RESOLVED' ? 'Reopen' : 'Mark resolved'}
+                                </button>
+                            )}
+                        </div>
+                        <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                            {lfDetails.itemName}
+                        </h3>
+                        {lfDetails.location && (
+                            <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 min-w-0">
+                                <MapPointLinearIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{lfDetails.location}</span>
+                            </div>
+                        )}
+                        {lfDetails.messageBody && (
+                            <div className="line-clamp-3">
+                                {renderSafeMarkdown(lfDetails.messageBody, 'text-slate-700 dark:text-slate-300')}
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    (() => {
                         const { displayText, previewUrl } = extractUrlsAndTrim(post.content);
                         const isOversized = (displayText?.length || 0) > 650;
                         return (
@@ -227,7 +313,8 @@ export default function PostCard({
                                 <UrlPreviewCard text={post.content} url={previewUrl} />
                             </>
                         );
-                    })()}
+                    })()
+                )}
                     {post.threadCount > 1 && (
                         <button
                             type="button"
@@ -263,7 +350,6 @@ export default function PostCard({
                     })()}
                 </div>
 
-                {/* Author Metadata & Like / Reply Buttons */}
             <div
                 onClick={(e) => e.stopPropagation()}
                 className="pt-0.5 flex items-center justify-between max-w-sm text-xs text-slate-500 dark:text-slate-400"
@@ -347,7 +433,6 @@ export default function PostCard({
                     </button>
             </div>
 
-            {/* Expandable Threaded Replies (disabled on feed cards; handled by PostDetail) */}
             {false && showComments && (
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                     {loadingComments ? (
@@ -390,7 +475,6 @@ export default function PostCard({
                                     </div>
                                     <p className="text-xs text-slate-700 dark:text-slate-300">{c.content}</p>
 
-                                    {/* Nested Replies */}
                                     {c.replies && c.replies.length > 0 && (
                                         <div className="pl-3 mt-2 space-y-1.5">
                                             {c.replies.map((r) => (
@@ -433,7 +517,6 @@ export default function PostCard({
                         </div>
                     )}
 
-                    {/* Add Reply Form */}
                     <form onSubmit={handleSendComment} className="space-y-2">
                         {replyingTo && (
                             <div className="flex items-center justify-between bg-indigo-50 dark:bg-indigo-950 px-2.5 py-1 rounded text-xs text-indigo-700 dark:text-indigo-300">

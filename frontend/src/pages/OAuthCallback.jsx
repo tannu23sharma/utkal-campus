@@ -47,7 +47,7 @@ export default function OAuthCallback() {
                 if (cancelled) return;
                 setAuthSession(data);
                 await supabase.auth.signOut({ scope: 'local' });
-                navigate(data?.profileCompleted ? '/posts' : '/complete-profile', { replace: true });
+                navigate('/posts', { replace: true });
             } catch (err) {
                 if (cancelled) return;
                 clearAuthSession();

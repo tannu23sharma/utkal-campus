@@ -40,14 +40,10 @@ const CreateResource = lazyWithRetry(() => import('./pages/CreateResource'));
 const ResourceDetail = lazyWithRetry(() => import('./pages/ResourceDetail'));
 const EditProfile = lazyWithRetry(() => import('./pages/EditProfile'));
 
-function ProtectedRoute({ children, requireComplete = true }) {
+function ProtectedRoute({ children }) {
     const token = localStorage.getItem('token');
-    const user = readStorageJson('user', null);
 
     if (!token) return <Navigate to="/login" replace />;
-    if (requireComplete && user && user.profileCompleted === false) {
-        return <Navigate to="/complete-profile" replace />;
-    }
     return children;
 }
 

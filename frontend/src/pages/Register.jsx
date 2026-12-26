@@ -18,7 +18,6 @@ export default function Register() {
     });
     const [submitting, setSubmitting] = useState(false);
     const [pendingEmail, setPendingEmail] = useState('');
-    const [resending, setResending] = useState(false);
     const { hideBelowButton, inputFocusProps, submitButtonProps } = useAuthKeyboardFocus();
 
     useEffect(() => {
@@ -70,19 +69,6 @@ export default function Register() {
         }
     };
 
-    const handleResend = async () => {
-        if (!pendingEmail || resending) return;
-        setResending(true);
-        try {
-            const { data } = await api.post('/auth/resend-confirmation', { email: pendingEmail });
-            toast.success(data?.message || 'Confirmation email sent.');
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'Could not resend confirmation email.');
-        } finally {
-            setResending(false);
-        }
-    };
-
     const inputClass =
         '!bg-white dark:!bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:focus:ring-indigo-400/40';
 
@@ -102,15 +88,6 @@ export default function Register() {
                             . Confirm your email to activate your account.
                         </p>
                     </div>
-
-                    <button
-                        type="button"
-                        onClick={handleResend}
-                        disabled={resending}
-                        className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium rounded-lg text-sm transition"
-                    >
-                        {resending ? 'Sending...' : 'Resend confirmation email'}
-                    </button>
 
                     <p className="text-center text-sm text-slate-600 dark:text-slate-400">
                         Already confirmed?{' '}

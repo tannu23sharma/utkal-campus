@@ -159,9 +159,12 @@ public class PostController {
             savedImageUrl = "http://localhost:8080/uploads/" + fileName;
         }
 
-        LostFoundStatus initialStatus = (category == PostCategory.LOST_AND_FOUND)
-                ? LostFoundStatus.PENDING
-                : null;
+        LostFoundStatus initialStatus = null;
+        if (category == PostCategory.LOST_AND_FOUND) {
+            initialStatus = (title != null && title.trim().toUpperCase().startsWith("[FOUND]"))
+                    ? LostFoundStatus.FOUND
+                    : LostFoundStatus.LOST;
+        }
 
         AnnouncementTag effectiveTag = (category == PostCategory.ANNOUNCEMENT)
                 ? (tag != null ? tag : AnnouncementTag.GENERAL)
@@ -202,6 +205,9 @@ public class PostController {
         }
 
         PostCategory category = req.category() != null ? req.category() : PostCategory.QUESTION;
+        if (category == PostCategory.ANNOUNCEMENT || category == PostCategory.LOST_AND_FOUND) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Threads are only supported for posts.");
+        }
         if (category == PostCategory.ANNOUNCEMENT && currentUser.getRole() != Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed to post announcements");
         }
@@ -221,7 +227,7 @@ public class PostController {
         }
 
         String threadId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        LostFoundStatus initialStatus = (category == PostCategory.LOST_AND_FOUND) ? LostFoundStatus.PENDING : null;
+        LostFoundStatus initialStatus = (category == PostCategory.LOST_AND_FOUND) ? LostFoundStatus.LOST : null;
         AnnouncementTag effectiveTag = (category == PostCategory.ANNOUNCEMENT)
                 ? (req.tag() != null ? req.tag() : AnnouncementTag.GENERAL)
                 : null;
@@ -561,11 +567,21 @@ public class PostController {
         return ResponseEntity.noContent().build();
     }
 
-    @PatchMapping("/{postId}/resolve")
-    public PostResponse markResolved(@PathVariable Long postId, Authentication auth) {
+    @PatchMapping("/{postIdOrPublicId}/resolve")
+    public PostResponse markResolved(
+            @PathVariable String postIdOrPublicId,
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth
+    ) {
         User currentUser = getCurrentUser(auth);
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        Post post;
+        if (postIdOrPublicId != null && postIdOrPublicId.chars().allMatch(Character::isDigit)) {
+            post = postRepository.findById(Long.parseLong(postIdOrPublicId))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        } else {
+            post = postRepository.findByPublicId(postIdOrPublicId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        }
 
         if (!post.getAuthor().getId().equals(currentUser.getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the author can resolve this post");
@@ -574,7 +590,15 @@ public class PostController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only Lost & Found posts can be resolved");
         }
 
-        post.setLostFoundStatus(LostFoundStatus.RESOLVED);
+        LostFoundStatus nextStatus = LostFoundStatus.RESOLVED;
+        if (body != null && body.get("status") != null) {
+            try {
+                nextStatus = LostFoundStatus.valueOf(body.get("status").trim().toUpperCase());
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid status");
+            }
+        }
+        post.setLostFoundStatus(nextStatus);
         return postMapperService.toPostResponse(postRepository.save(post), currentUser);
     }
 

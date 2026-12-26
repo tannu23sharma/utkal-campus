@@ -178,12 +178,30 @@ Please verify your subject codes on the notice board before submitting.',
 ),
 (
     7, 'lf1122334455', 2,
-    '[Lost] Blue Casio Calculator near Reading Room',
+    '[LOST] Blue Casio Calculator near Reading Room',
     'Left a blue fx-991ES Plus calculator on the second-floor reading room desk around 3 PM yesterday.
 
 Location: Parija Library 2nd Floor',
-    'LOST_AND_FOUND', 'GLOBAL', NULL, NULL, NULL, 'PENDING', false,
+    'LOST_AND_FOUND', 'GLOBAL', NULL, NULL, NULL, 'LOST', false,
     NULL, NULL, NULL, now() - interval '6 hours'
+),
+(
+    8, 'lf2233445566', 1,
+    '[FOUND] Silver Steel Water Bottle',
+    'Found a Milton silver stainless steel bottle left near the front row seats after the seminar.
+
+Location: MKCG Auditorium Steps',
+    'LOST_AND_FOUND', 'GLOBAL', NULL, NULL, NULL, 'FOUND', false,
+    NULL, NULL, NULL, now() - interval '4 hours'
+),
+(
+    9, 'lf3344556677', 3,
+    '[LOST] Black Leather Wallet',
+    'Dropped a black leather wallet containing a student bus pass; already collected from the office.
+
+Location: Computer Science Lobby',
+    'LOST_AND_FOUND', 'GLOBAL', NULL, NULL, NULL, 'RESOLVED', false,
+    NULL, NULL, NULL, now() - interval '2 days'
 );
 
 -- 3. Comments & Nested Replies

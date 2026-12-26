@@ -72,6 +72,9 @@ public class AuthController {
     @Value("${supabase.url:http://127.0.0.1:54321}")
     private String supabaseUrl;
 
+    @Value("${supabase.auth-url:http://127.0.0.1:54328}")
+    private String supabaseAuthUrl;
+
     @Value("${supabase.publishable-key:}")
     private String supabasePublishableKey;
 
@@ -293,15 +296,15 @@ public class AuthController {
 
         Map<String, Object> supaUser;
         try {
-            String baseUrl = supabaseUrl.endsWith("/")
-                    ? supabaseUrl.substring(0, supabaseUrl.length() - 1)
-                    : supabaseUrl;
+            String baseUrl = supabaseAuthUrl.endsWith("/")
+                    ? supabaseAuthUrl.substring(0, supabaseAuthUrl.length() - 1)
+                    : supabaseAuthUrl;
             HttpHeaders headers = new HttpHeaders();
             headers.setBearerAuth(accessToken.trim());
             if (supabasePublishableKey != null && !supabasePublishableKey.isBlank()) {
                 headers.set("apikey", supabasePublishableKey.trim());
             }
-            RequestEntity<Void> req = new RequestEntity<>(headers, HttpMethod.GET, URI.create(baseUrl + "/auth/v1/user"));
+            RequestEntity<Void> req = new RequestEntity<>(headers, HttpMethod.GET, URI.create(baseUrl + "/user"));
             var resp = restTemplate.exchange(req, new ParameterizedTypeReference<Map<String, Object>>() {});
             supaUser = resp.getBody();
         } catch (Exception ex) {

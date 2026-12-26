@@ -49,7 +49,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 });
             }
         }catch (Exception ignored){
-                //invalid expired token leaves context unauthenticated
         }
         filterChain.doFilter(request,response);
     }

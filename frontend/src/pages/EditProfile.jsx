@@ -85,7 +85,7 @@ export default function EditProfile() {
         passingOutYear !== initial.passingOutYear;
 
     const performSave = async () => {
-        if (!courseId) {
+        if (course.trim() && !courseId) {
             toast.error('Please select an official Utkal University course.');
             return;
         }

@@ -10,8 +10,6 @@ import { useToast } from '../context/ToastContext';
 export default function Login() {
     const navigate = useNavigate();
     const toast = useToast();
-    const [unverifiedEmail, setUnverifiedEmail] = useState('');
-    const [resending, setResending] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const { hideBelowButton, inputFocusProps, submitButtonProps } = useAuthKeyboardFocus();
@@ -26,29 +24,12 @@ export default function Login() {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setUnverifiedEmail('');
         try {
             const { data } = await api.post('/auth/login', { email, password });
             setAuthSession(data);
             navigate('/', { replace: true });
         } catch (err) {
-            if (err.response?.status === 403 && err.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
-                setUnverifiedEmail(err.response.data.email || email.trim().toLowerCase());
-            }
             toast.error(err.response?.data?.message || "Couldn't sign you in. Please try again.");
-        }
-    };
-
-    const handleResendConfirmation = async () => {
-        if (!unverifiedEmail || resending) return;
-        setResending(true);
-        try {
-            const { data } = await api.post('/auth/resend-confirmation', { email: unverifiedEmail });
-            toast.success(data?.message || 'Confirmation email sent.');
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'Could not resend confirmation email.');
-        } finally {
-            setResending(false);
         }
     };
 
@@ -98,19 +79,6 @@ export default function Login() {
                         Log In
                     </button>
                 </form>
-                {unverifiedEmail && (
-                    <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
-                        Still need to confirm your email?{' '}
-                        <button
-                            type="button"
-                            onClick={handleResendConfirmation}
-                            disabled={resending}
-                            className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
-                        >
-                            {resending ? 'Sending...' : 'Resend confirmation email'}
-                        </button>
-                    </p>
-                )}
                 {!hideBelowButton && (
                     <>
                         <div className="mt-2 flex flex-col items-center">

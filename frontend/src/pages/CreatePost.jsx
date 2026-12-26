@@ -108,7 +108,8 @@ export default function CreatePost({ mode = 'post' }) {
         }
     }, [threadSegments]);
 
-    const allSegmentsValid = threadSegments.every((seg) => {
+    const canUseThreads = !isAnnouncement && !isLostFound;
+    const allSegmentsValid = !canUseThreads || threadSegments.every((seg) => {
         const normalized = normalizeNewlines(seg.text);
         return normalized.trim().length > 0 && normalized.length <= maxChars;
     });
@@ -125,6 +126,7 @@ export default function CreatePost({ mode = 'post' }) {
         !submitting;
 
     const addThreadSegment = () => {
+        if (!canUseThreads) return;
         if (threadSegments.length + 1 >= CONTENT_LIMITS.MAX_THREAD_SEGMENTS) return;
         const newId = Date.now() + Math.random();
         pendingFocusSegIdRef.current = newId;
@@ -167,7 +169,7 @@ export default function CreatePost({ mode = 'post' }) {
             const fullContent = collapseBlankLines(rawContent) || ' ';
             const category = isAnnouncement ? 'ANNOUNCEMENT' : isLostFound ? 'LOST_AND_FOUND' : 'QUESTION';
 
-            if (threadSegments.length > 0) {
+            if (canUseThreads && threadSegments.length > 0) {
                 const segments = [
                     { title: fullTitle, content: fullContent },
                     ...threadSegments.map((seg, idx) => {
@@ -366,7 +368,7 @@ export default function CreatePost({ mode = 'post' }) {
                         </div>
                     </div>
 
-                    {threadSegments.map((seg, idx) => {
+                    {canUseThreads && threadSegments.map((seg, idx) => {
                         const isLast = idx === threadSegments.length - 1;
                         const segLen = countCharsWithNewlines(seg.text);
                         const segOver = segLen > maxChars;
@@ -439,7 +441,11 @@ export default function CreatePost({ mode = 'post' }) {
                 mediaLabel="Add Image"
                 charCount={openingCharCount}
                 maxChars={maxChars}
-                onAddThread={threadSegments.length + 1 < CONTENT_LIMITS.MAX_THREAD_SEGMENTS ? addThreadSegment : null}
+                onAddThread={
+                    canUseThreads && threadSegments.length + 1 < CONTENT_LIMITS.MAX_THREAD_SEGMENTS
+                        ? addThreadSegment
+                        : null
+                }
                 canAddThread={hasText && !openingOverLimit}
             />
             <input
