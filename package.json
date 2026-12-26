@@ -1,16 +1,49 @@
 {
-  "name": "utkal-campus-monorepo",
+  "name": "utkal-campus",
   "private": true,
-  "workspaces": [
-    "frontend"
-  ],
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
-    "dev": "npm --prefix frontend run dev",
-    "build": "npm --prefix frontend run build",
-    "lint": "npm --prefix frontend run lint",
-    "preview": "npm --prefix frontend run preview",
-    "seed": "./seed.sh",
-    "backend:dev": "cd backend && ./mvnw spring-boot:run",
-    "backend:build": "cd backend && ./mvnw -DskipTests package"
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "eslint src eslint.config.ts postcss.config.ts scripts --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --import ./scripts/test-loader.ts --test src/__tests__/*.test.ts",
+    "ci": "node --experimental-strip-types scripts/ci-gate.ts",
+    "seed": "./seed.sh"
+  },
+  "dependencies": {
+    "@solar-icons/react": "^2.8.0",
+    "@supabase/supabase-js": "2.121.0",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "bcryptjs": "^3.0.3",
+    "next": "16.5.3",
+    "pako": "^3.0.3",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^8.1.9",
+    "@babel/eslint-parser": "^8.1.8",
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2"
   }
 }

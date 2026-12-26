@@ -1,0 +1,109 @@
+import type { DbUser } from './auth';
+import { ApiError } from './errors';
+import { resolveSignedUrl } from './storage';
+import { getSupabaseAdmin } from './supabase';
+
+export interface ResourceRow {
+  id: number;
+  public_id: string | null;
+  uploaded_by_id: number;
+  course_id: number;
+  course_short_slug: string;
+  title: string;
+  subject_name: string;
+  subject_slug: string;
+  semester: number;
+  academic_year: string | null;
+  year_slug: string;
+  type: string;
+  file_url: string;
+  preview_image_url: string | null;
+  page_count: number | null;
+  original_file_name: string;
+  created_at: string;
+  courses?: { name: string; short_name: string } | { name: string; short_name: string }[] | null;
+  users?: { full_name: string } | { full_name: string }[] | null;
+}
+
+export const RESOURCE_SELECT = `
+  id, public_id, uploaded_by_id, course_id, course_short_slug,
+  title, subject_name, subject_slug, semester, academic_year,
+  year_slug, type, file_url, preview_image_url, page_count,
+  original_file_name, created_at,
+  courses:course_id ( name, short_name ),
+  users:uploaded_by_id ( full_name )
+`;
+
+function unwrap<T>(rel: T | T[] | null | undefined): T | null {
+  if (!rel) return null;
+  return Array.isArray(rel) ? rel[0] ?? null : rel;
+}
+
+export async function resolveResource(
+  idOrPublicId: string
+): Promise<ResourceRow> {
+  if (!idOrPublicId || !idOrPublicId.trim()) {
+    throw new ApiError(404, 'NOT_FOUND');
+  }
+  const trimmed = idOrPublicId.trim();
+  const isNumeric = /^\d+$/.test(trimmed);
+  const supabase = getSupabaseAdmin();
+
+  const { data } = isNumeric
+    ? await supabase
+        .from('academic_resources')
+        .select(RESOURCE_SELECT)
+        .eq('id', Number(trimmed))
+        .limit(1)
+        .maybeSingle()
+    : await supabase
+        .from('academic_resources')
+        .select(RESOURCE_SELECT)
+        .eq('public_id', trimmed)
+        .limit(1)
+        .maybeSingle();
+
+  if (!data) {
+    throw new ApiError(404, 'NOT_FOUND');
+  }
+  return data as unknown as ResourceRow;
+}
+
+export async function toResourceResponse(
+  r: ResourceRow,
+  currentUser: DbUser | null
+) {
+  const [fileUrl, previewImageUrl] = await Promise.all([
+    resolveSignedUrl(r.file_url),
+    resolveSignedUrl(r.preview_image_url),
+  ]);
+
+  const course = unwrap(r.courses);
+  const uploader = unwrap(r.users);
+
+  return {
+    id: Number(r.id),
+    publicId: r.public_id,
+    title: r.title,
+    type: r.type,
+    courseId: Number(r.course_id),
+    courseName: course?.name ?? '',
+    courseShortName: course?.short_name ?? '',
+    courseSlug: r.course_short_slug,
+    semester: Number(r.semester),
+    subjectName: r.subject_name,
+    subjectSlug: r.subject_slug,
+    academicYear: r.academic_year,
+    yearSlug: r.year_slug,
+    fileUrl,
+    previewImageUrl,
+    pageCount: r.page_count !== null ? Number(r.page_count) : null,
+    originalFileName: r.original_file_name,
+    uploadedByName: uploader?.full_name ?? 'Utkal Student',
+    isUploader:
+      currentUser !== null &&
+      (Number(r.uploaded_by_id) === Number(currentUser.id) ||
+        currentUser.role === 'ADMIN'),
+    createdAt: r.created_at,
+  };
+}

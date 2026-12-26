@@ -1,0 +1,689 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from "@/lib/navigation";
+import { AltArrowLeftLinearIcon, SettingsLinearIcon as SettingsIcon } from '@solar-icons/react';
+import { useSmartBack } from '../utils/useSmartBack';
+import api from "@/lib/apiClient";
+import type { PostItem, UserProfile as UserProfileType } from '@/types/campus';
+import PostCard from './PostCard';
+import ResourceCard from './ResourceCard';
+import ConfirmModal from './ConfirmModal';
+import { ProfileSkeleton } from './Skeletons';
+import Avatar from './Avatar';
+import { DEFAULT_OG, useOgMeta } from '../utils/ogMeta';
+
+const ImageGalleryModal = lazy(() => import('./ImageGalleryModal'));
+
+interface ActivityRefPost {
+    id: number;
+    title?: string;
+    content: string;
+    authorId?: number;
+    authorName: string;
+    authorAvatarUrl?: string | null;
+}
+
+interface ActivityParentComment {
+    id: number;
+    content: string;
+    authorId?: number;
+    authorName: string;
+    authorAvatarUrl?: string | null;
+}
+
+interface ActivityItem {
+    id: number;
+    content: string;
+    authorId?: number;
+    authorName: string;
+    authorAvatarUrl?: string | null;
+    replyToName?: string | null;
+    post?: ActivityRefPost | null;
+    parentComment?: ActivityParentComment | null;
+}
+
+type ProfileSection = 'POSTS' | 'UPLOADS' | 'BOOKMARKS' | 'ACTIVITIES';
+
+export default function UserProfile() {
+    const navigate = useNavigate();
+    const { userId, username } = useParams();
+    const cleanUsername = username ? (username.startsWith('@') ? username.slice(1) : username) : null;
+    const goBack = useSmartBack('/posts');
+    const [myUserId, setMyUserId] = useState<number | string | null>(() => {
+        const stored = JSON.parse(localStorage.getItem('user') || '{}') as Partial<UserProfileType>;
+        return stored.id || null;
+    });
+    const myUserIdRef = useRef(myUserId);
+    myUserIdRef.current = myUserId;
+    const [profile, setProfile] = useState<UserProfileType | null>(null);
+    useOgMeta(
+        profile?.username && profile?.fullName
+            ? {
+                  title: `${profile.fullName} (@${profile.username})`,
+                  description:
+                      [profile.course, profile.department].filter(Boolean).join(' · ') ||
+                      'Student profile on Utkal Campus.',
+                  image: `/api/og/image/profile/${encodeURIComponent(profile.username)}.png`,
+                  type: 'profile',
+                  tabTitle: 'Profile',
+              }
+            : DEFAULT_OG
+    );
+    const [bookmarkedPosts, setBookmarkedPosts] = useState<PostItem[]>([]);
+    const [activityPosts, setActivityPosts] = useState<ActivityItem[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [activeSection, setActiveSection] = useState<ProfileSection>('POSTS');
+
+    const [avatarPreview, setAvatarPreview] = useState<string>(() => {
+        const stored = JSON.parse(localStorage.getItem('user') || '{}') as Partial<UserProfileType>;
+        return stored.profilePictureUrl || '';
+    });
+    const [bannerPreview, setBannerPreview] = useState<string>(() => {
+        const stored = JSON.parse(localStorage.getItem('user') || '{}') as Partial<UserProfileType>;
+        return stored.bannerImageUrl || '';
+    });
+    const [avatarFailed, setAvatarFailed] = useState(false);
+    const [galleryModal, setGalleryModal] = useState<'avatar' | 'banner' | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    const fetchProfile = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const endpoint = cleanUsername
+                ? `/profile/by-username/${encodeURIComponent(cleanUsername)}`
+                : userId
+                  ? `/profile/${userId}`
+                  : '/profile';
+            const { data } = await api.get<UserProfileType>(endpoint);
+            setProfile(data);
+            const stored = JSON.parse(localStorage.getItem('user') || '{}') as Partial<UserProfileType>;
+            const isSelfResponse =
+                (!userId && !cleanUsername) ||
+                (stored.id && data?.id && String(stored.id) === String(data.id)) ||
+                (cleanUsername && stored.username && cleanUsername.toLowerCase() === stored.username.toLowerCase());
+
+            if (isSelfResponse && data?.id) {
+                setMyUserId(data.id);
+                const nextAvatar = data.profilePictureUrl || '';
+                const nextBanner = data.bannerImageUrl || '';
+                setAvatarPreview(nextAvatar);
+                setBannerPreview(nextBanner);
+                setAvatarFailed(false);
+                localStorage.setItem(
+                    'user',
+                    JSON.stringify({
+                        ...stored,
+                        id: data.id,
+                        username: data.username || stored.username,
+                        profilePictureUrl: nextAvatar || undefined,
+                        bannerImageUrl: nextBanner || undefined,
+                    })
+                );
+            } else if ((userId || cleanUsername) && !myUserIdRef.current) {
+                api.get<UserProfileType>('/profile').then(({ data: me }) => {
+                    if (me?.id) {
+                        setMyUserId(me.id);
+                        const s = JSON.parse(localStorage.getItem('user') || '{}') as Partial<UserProfileType>;
+                        const nextAvatar = me.profilePictureUrl || '';
+                        const nextBanner = me.bannerImageUrl || '';
+                        if (String(me.id) === String(data?.id)) {
+                            setAvatarPreview(nextAvatar);
+                            setBannerPreview(nextBanner);
+                            setAvatarFailed(false);
+                        }
+                        localStorage.setItem(
+                            'user',
+                            JSON.stringify({
+                                ...s,
+                                id: me.id,
+                                username: me.username || s.username,
+                                profilePictureUrl: nextAvatar || undefined,
+                                bannerImageUrl: nextBanner || undefined,
+                            })
+                        );
+                    }
+                }).catch(() => {});
+            }
+
+            const currentUserId = myUserIdRef.current;
+            const isViewingSelf =
+                (!userId && !cleanUsername) ||
+                (Boolean(currentUserId) && Boolean(data?.id) && String(currentUserId) === String(data.id));
+
+            if (isViewingSelf) {
+                const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]') as number[];
+                if (savedIds.length > 0) {
+                    const { data: allPosts } = await api.get<PostItem[]>('/posts', { params: { visibility: 'GLOBAL' } });
+                    setBookmarkedPosts(allPosts.filter((p) => savedIds.includes(p.id)));
+                } else {
+                    setBookmarkedPosts([]);
+                }
+
+                const { data: actData } = await api.get<ActivityItem[]>('/me/activity');
+                setActivityPosts(Array.isArray(actData) ? actData : []);
+            } else {
+                setBookmarkedPosts([]);
+                setActivityPosts([]);
+                setActiveSection((prev) =>
+                    prev === 'BOOKMARKS' || prev === 'ACTIVITIES' ? 'POSTS' : prev
+                );
+            }
+        } catch (err: unknown) {
+            const status = (err as { response?: { status?: number } })?.response?.status;
+            setError(status === 404 ? 'User not found.' : 'Failed to load profile.');
+        } finally {
+            setLoading(false);
+        }
+    }, [userId, cleanUsername]);
+
+    useEffect(() => {
+        fetchProfile();
+    }, [fetchProfile]);
+
+    const handleToggleLike = async (postId: number) => {
+        const { data } = await api.post<{ liked: boolean; likeCount: number }>(`/posts/${postId}/like`);
+        setProfile((prev) =>
+            prev
+                ? {
+                      ...prev,
+                      myPosts: prev.myPosts.map((p) =>
+                          p.id === postId
+                              ? { ...p, likedByCurrentUser: data.liked, likeCount: data.likeCount }
+                              : p
+                      ),
+                  }
+                : prev
+        );
+    };
+
+    const handleResolvePost = async (postId: number) => {
+        const { data } = await api.patch<PostItem>(`/posts/${postId}/resolve`);
+        setProfile((prev) =>
+            prev
+                ? {
+                      ...prev,
+                      myPosts: prev.myPosts.map((p) => (p.id === postId ? data : p)),
+                  }
+                : prev
+        );
+    };
+
+    const [pendingDelete, setPendingDelete] = useState<{ type: 'post' | 'resource'; id: number } | null>(null);
+    const [deleting, setDeleting] = useState(false);
+
+    const handleDeletePost = (postId: number) => {
+        setPendingDelete({ type: 'post', id: postId });
+    };
+
+    const handleDeleteResource = (resId: number) => {
+        setPendingDelete({ type: 'resource', id: resId });
+    };
+
+    const confirmPendingDelete = async () => {
+        if (!pendingDelete) return;
+        setDeleting(true);
+        try {
+            if (pendingDelete.type === 'post') {
+                await api.delete(`/posts/${pendingDelete.id}`);
+                setProfile((prev) =>
+                    prev
+                        ? {
+                              ...prev,
+                              myPosts: prev.myPosts.filter((p) => p.id !== pendingDelete.id),
+                          }
+                        : prev
+                );
+            } else {
+                await api.delete(`/resources/${pendingDelete.id}`);
+                setProfile((prev) =>
+                    prev
+                        ? {
+                              ...prev,
+                              myResources: prev.myResources.filter((r) => r.id !== pendingDelete.id),
+                          }
+                        : prev
+                );
+            }
+            setPendingDelete(null);
+        } finally {
+            setDeleting(false);
+        }
+    };
+
+    if (loading) {
+        return <ProfileSkeleton />;
+    }
+
+    if (error || !profile) {
+        return (
+            <div className="py-12 text-center space-y-3">
+                <p className="text-sm text-[var(--text-muted)]">{error || 'User not found.'}</p>
+                <button
+                    type="button"
+                    onClick={fetchProfile}
+                    className="px-4 py-1.5 rounded-full text-xs font-medium bg-[var(--surface-muted)] text-[var(--text-primary)] hover:opacity-80 transition"
+                >
+                    Retry
+                </button>
+            </div>
+        );
+    }
+
+    const isOwnProfile = (!userId && !cleanUsername) || (Boolean(myUserId) && Boolean(profile?.id) && String(myUserId) === String(profile.id));
+    const displayedAvatar = (isOwnProfile ? (avatarPreview || profile?.profilePictureUrl) : profile?.profilePictureUrl) || '';
+    const displayedBanner = (isOwnProfile ? (bannerPreview || profile?.bannerImageUrl) : profile?.bannerImageUrl) || '';
+
+    const persistUserImage = async (field: 'profilePictureUrl' | 'bannerImageUrl', value: string) => {
+        const stored = JSON.parse(localStorage.getItem('user') || '{}') as Record<string, unknown>;
+        const updated = { ...stored, [field]: value || undefined };
+        if (!value) delete updated[field];
+        localStorage.setItem('user', JSON.stringify(updated));
+        window.dispatchEvent(new Event('user-updated'));
+        try {
+            await api.put('/profile/media', { [field]: value || '' });
+        } catch {
+        }
+    };
+    return (
+        <div className="space-y-5">
+            <div className="space-y-2">
+                <div
+                    role={isOwnProfile ? 'button' : undefined}
+                    tabIndex={isOwnProfile ? 0 : undefined}
+                    aria-label={isOwnProfile ? 'View background image' : undefined}
+                    onClick={isOwnProfile ? () => setGalleryModal('banner') : undefined}
+                    onKeyDown={
+                        isOwnProfile
+                            ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') setGalleryModal('banner');
+                              }
+                            : undefined
+                    }
+                    className={`relative -mx-3 sm:-mx-4 -mt-4 sm:-mt-8 h-28 bg-slate-200 dark:bg-slate-800/80 overflow-hidden group ${
+                        isOwnProfile ? 'cursor-pointer' : ''
+                    }`}
+                >
+                    {displayedBanner && (
+                        <img
+                            src={displayedBanner}
+                            alt="Profile background"
+                            className="w-full h-full object-cover"
+                        />
+                    )}
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            (userId || cleanUsername) ? goBack() : navigate('/posts', { replace: true });
+                        }}
+                        aria-label="Back"
+                        className="absolute top-3 left-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
+                    >
+                        <AltArrowLeftLinearIcon className="w-5 h-5" />
+                    </button>
+                    {isOwnProfile && (
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                navigate('/account/settings', {
+                                    state: {
+                                        from: cleanUsername
+                                            ? `/@${encodeURIComponent(cleanUsername)}`
+                                            : '/profile',
+                                    },
+                                });
+                            }}
+                            aria-label="Account settings"
+                            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
+                        >
+                            <SettingsIcon className="w-5 h-5" />
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            (userId || cleanUsername) ? goBack() : navigate('/posts', { replace: true });
+                        }}
+                        aria-label="Back"
+                        className="absolute top-3 left-3 p-2 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-sm transition"
+                    >
+                        <AltArrowLeftLinearIcon className="w-5 h-5" />
+                    </button>
+                </div>
+
+                <div className="px-3 -mt-10 relative z-10 flex items-end justify-between gap-3">
+                    <div className="flex items-end gap-3 min-w-0">
+                        <div
+                            role={isOwnProfile ? 'button' : undefined}
+                            tabIndex={isOwnProfile ? 0 : undefined}
+                            aria-label={isOwnProfile ? 'View profile photo' : undefined}
+                            onClick={isOwnProfile ? () => setGalleryModal('avatar') : undefined}
+                            onKeyDown={
+                                isOwnProfile
+                                    ? (e) => {
+                                          if (e.key === 'Enter' || e.key === ' ') setGalleryModal('avatar');
+                                      }
+                                    : undefined
+                            }
+                            className={`relative rounded-full shrink-0 ${
+                                isOwnProfile ? 'focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer' : ''
+                            }`}
+                        >
+                            <Avatar
+                                src={
+                                    !isOwnProfile ||
+                                    JSON.parse(localStorage.getItem('userPrivacy') || '{}').showPhoto !== false
+                                        ? displayedAvatar
+                                        : ''
+                                }
+                                name={profile.fullName}
+                                fallback="S"
+                                sizeClass="w-20 h-20 text-2xl font-bold border-4 border-slate-50 dark:border-slate-950"
+                            />
+                        </div>
+                    </div>
+                    {isOwnProfile && (
+                        <button
+                            onClick={() => navigate('/me/profile/edit')}
+                            aria-label="Edit Profile"
+                            title="Edit Profile"
+                            className="px-4 py-1.5 rounded-full border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                        >
+                            Edit Profile
+                        </button>
+                    )}
+                </div>
+
+                <div className="px-3 pt-1 space-y-1">
+                    <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {profile.fullName}
+                    </h2>
+                    {profile.bio && (
+                        <p className="pt-0.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                            {profile.bio}
+                        </p>
+                    )}
+                    {(profile.course || profile.department || profile.startingYear || profile.passingOutYear) && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                        {profile.course && <span>{profile.course}</span>}
+                        {profile.course && profile.department && <span>·</span>}
+                        {profile.department && <span>{profile.department}</span>}
+                        {(profile.startingYear || profile.passingOutYear) && (
+                            <>
+                                <span>·</span>
+                                <span>
+                                    {profile.startingYear || '?'}–{profile.passingOutYear || '?'}
+                                </span>
+                            </>
+                        )}
+                    </div>
+                    )}
+                </div>
+            </div>
+
+            <div className={`grid border-b border-slate-200 dark:border-slate-800 ${isOwnProfile ? 'grid-cols-4' : 'grid-cols-2'}`}>
+                {(
+                    [
+                        { key: 'POSTS', label: 'Posts' },
+                        { key: 'UPLOADS', label: 'Uploads' },
+                        ...(isOwnProfile
+                            ? [
+                                  { key: 'BOOKMARKS', label: 'Bookmarks' },
+                                  { key: 'ACTIVITIES', label: 'Activities' },
+                              ]
+                            : []),
+                    ] as { key: ProfileSection; label: string }[]
+                ).map((tab) => (
+                    <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setActiveSection(tab.key)}
+                        className={`w-full py-2.5 text-center text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap ${
+                            activeSection === tab.key
+                                ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                    >
+                        {tab.label}
+                    </button>
+                ))}
+            </div>
+
+            {activeSection === 'POSTS' ? (
+                profile.myPosts.length === 0 ? (
+                    <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                        {isOwnProfile ? "You haven't created any posts yet." : 'No posts yet.'}
+                    </div>
+                ) : (
+                    <div>
+                        {profile.myPosts.map((post) => (
+                            <PostCard
+                                key={post.id}
+                                post={post}
+                                onToggleLike={() => handleToggleLike(post.id)}
+                                onResolve={() => handleResolvePost(post.id)}
+                                onDelete={() => handleDeletePost(post.id)}
+                                onPostUpdated={(updated) =>
+                                    setProfile((prev) =>
+                                        prev
+                                            ? {
+                                                  ...prev,
+                                                  myPosts: prev.myPosts.map((p) =>
+                                                      p.id === updated.id ? updated : p
+                                                  ),
+                                              }
+                                            : prev
+                                    )
+                                }
+                                onCommentAdded={() =>
+                                    setProfile((prev) =>
+                                        prev
+                                            ? {
+                                                  ...prev,
+                                                  myPosts: prev.myPosts.map((p) =>
+                                                      p.id === post.id
+                                                          ? { ...p, commentCount: p.commentCount + 1 }
+                                                          : p
+                                                  ),
+                                              }
+                                            : prev
+                                    )
+                                }
+                            />
+                        ))}
+                    </div>
+                )
+            ) : isOwnProfile && activeSection === 'ACTIVITIES' ? (
+                activityPosts.length === 0 ? (
+                    <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                        No activity yet.
+                    </div>
+                ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                        {activityPosts.map((act) => (
+                            <div key={act.id} className="py-2.5 px-3 space-y-0">
+                                {act.post ? (
+                                    <div
+                                        onClick={() => act.post && navigate(`/posts/${act.post.id}`)}
+                                        className="flex gap-3 cursor-pointer"
+                                    >
+                                        <div className="flex flex-col items-center shrink-0">
+                                            <Avatar
+                                                src={act.post.authorAvatarUrl}
+                                                name={act.post.authorName}
+                                                sizeClass="w-8 h-8 text-xs font-semibold"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.post?.authorId) navigate(`/profile/${act.post.authorId}`);
+                                                }}
+                                            />
+                                            <div className="w-px flex-1 bg-slate-200 dark:bg-slate-800 my-1 min-h-[14px]" />
+                                        </div>
+                                        <div className="min-w-0 flex-1 pb-2">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.post?.authorId) navigate(`/profile/${act.post.authorId}`);
+                                                }}
+                                                className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:underline"
+                                            >
+                                                {act.post.authorName}
+                                            </button>
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                                                {act.post.title || act.post.content}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="text-xs text-slate-400 pb-2">Post unavailable</p>
+                                )}
+
+                                {act.parentComment && (
+                                    <div
+                                        onClick={() => act.post && act.parentComment && navigate(`/posts/${act.post.id}#comment-${act.parentComment.id}`)}
+                                        className="flex gap-3 cursor-pointer"
+                                    >
+                                        <div className="flex flex-col items-center shrink-0">
+                                            <Avatar
+                                                src={act.parentComment.authorAvatarUrl}
+                                                name={act.parentComment.authorName}
+                                                sizeClass="w-8 h-8 text-xs font-semibold"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.parentComment?.authorId) navigate(`/profile/${act.parentComment.authorId}`);
+                                                }}
+                                            />
+                                            <div className="w-px flex-1 bg-slate-200 dark:bg-slate-800 my-1 min-h-[14px]" />
+                                        </div>
+                                        <div className="min-w-0 flex-1 pb-2">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (act.parentComment?.authorId) navigate(`/profile/${act.parentComment.authorId}`);
+                                                }}
+                                                className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:underline"
+                                            >
+                                                {act.parentComment.authorName}
+                                            </button>
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                                                {act.parentComment.content}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div
+                                    onClick={() => act.post && navigate(`/posts/${act.post.id}#comment-${act.id}`)}
+                                    className="flex gap-3 cursor-pointer"
+                                >
+                                    <Avatar
+                                        src={act.authorAvatarUrl}
+                                        name={act.authorName}
+                                        sizeClass="w-8 h-8 text-xs font-bold"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (act.authorId) navigate(`/profile/${act.authorId}`);
+                                        }}
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                            {act.authorName}
+                                        </span>
+                                        <p className="text-sm text-slate-800 dark:text-slate-200 mt-0.5">
+                                            {act.replyToName && (
+                                                <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mr-1.5">
+                                                    @{act.replyToName}
+                                                </span>
+                                            )}
+                                            {act.content}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )
+            ) : isOwnProfile && activeSection === 'BOOKMARKS' ? (
+                bookmarkedPosts.length === 0 ? (
+                    <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                        No bookmarked posts yet.
+                    </div>
+                ) : (
+                    <div className="space-y-4">
+                        {bookmarkedPosts.map((post) => (
+                            <PostCard
+                                key={post.id}
+                                post={post}
+                                onToggleLike={() => handleToggleLike(post.id)}
+                                onResolve={() => handleResolvePost(post.id)}
+                                onDelete={() => handleDeletePost(post.id)}
+                                onPostUpdated={fetchProfile}
+                                onCommentAdded={fetchProfile}
+                                onCommentDeleted={fetchProfile}
+                            />
+                        ))}
+                    </div>
+                )
+            ) : profile.myResources.length === 0 ? (
+                <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                    You haven&apos;t uploaded any PYQs, notes, or syllabi yet.
+                </div>
+            ) : (
+                <div className="space-y-3">
+                    {profile.myResources.map((doc) => (
+                        <ResourceCard
+                            key={doc.id}
+                            doc={doc}
+                            onDelete={() => handleDeleteResource(doc.id)}
+                        />
+                    ))}
+                </div>
+            )}
+
+            <Suspense fallback={null}>
+                <ImageGalleryModal
+                    isOpen={galleryModal !== null}
+                    onClose={() => setGalleryModal(null)}
+                    imageUrl={galleryModal === 'banner' ? bannerPreview : avatarPreview}
+                    type={galleryModal === 'banner' ? 'banner' : 'avatar'}
+                    canEdit={isOwnProfile}
+                    onSave={(newUrl) => {
+                        if (galleryModal === 'banner') {
+                            setBannerPreview(newUrl);
+                            persistUserImage('bannerImageUrl', newUrl);
+                        } else {
+                            setAvatarFailed(false);
+                            setAvatarPreview(newUrl);
+                            persistUserImage('profilePictureUrl', newUrl);
+                        }
+                    }}
+                    onRemove={() => {
+                        if (galleryModal === 'banner') {
+                            setBannerPreview('');
+                            persistUserImage('bannerImageUrl', '');
+                        } else {
+                            setAvatarPreview('');
+                            persistUserImage('profilePictureUrl', '');
+                        }
+                    }}
+                />
+            </Suspense>
+
+            <ConfirmModal
+                isOpen={Boolean(pendingDelete)}
+                title={pendingDelete?.type === 'post' ? 'Delete this post?' : 'Delete this document?'}
+                message="This action cannot be undone."
+                cancelLabel={pendingDelete?.type === 'post' ? 'Keep post' : 'Keep document'}
+                confirmLabel={pendingDelete?.type === 'post' ? 'Delete post' : 'Delete document'}
+                destructive
+                loading={deleting}
+                onCancel={() => setPendingDelete(null)}
+                onConfirm={confirmPendingDelete}
+            />
+        </div>
+    );
+}

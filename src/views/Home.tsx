@@ -1,0 +1,538 @@
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from "@/lib/navigation";
+import { AltArrowLeftLinearIcon, MagnifierLinearIcon, UserLinearIcon } from '@solar-icons/react';
+import api from "@/lib/apiClient";
+import type { PostItem, UserProfile as UserProfileType } from '@/types/campus';
+import { clearAuthSession } from '../utils/authSession';
+import { readStorageJson } from '../utils/storage';
+import { DEFAULT_OG, applyOgMeta } from '../utils/ogMeta';
+import Avatar from '../components/Avatar';
+import ThemeToggle from '../components/ThemeToggle';
+import CampusFeed from '../components/CampusFeed';
+import ResourcesVault from '../components/ResourcesVault';
+import UnifiedSearchResults from '../components/UnifiedSearchResults';
+import UserProfile from '../components/UserProfile';
+import SearchPage from '../components/SearchPage';
+import NotificationsPage from '../components/NotificationsPage';
+import AnnouncementsPage from '../components/AnnouncementsPage';
+import NotificationBell from '../components/NotificationBell';
+
+const iconProps = {
+    xmlns: 'http://www.w3.org/2000/svg',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+};
+
+const drawerBtn =
+    'w-full min-h-[44px] flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition';
+const drawerIcon = 'w-[18px] h-[18px] text-slate-500 dark:text-slate-400 shrink-0';
+
+export default function Home() {
+    const navigate = useNavigate();
+    const { pathname, hash } = useLocation();
+    const [fabOpen, setFabOpen] = useState(false);
+    const [tabsVisible, setTabsVisible] = useState(true);
+    const lastScrollYRef = useRef(0);
+    const rafRef = useRef<number | null>(null);
+
+    const fabRef = useRef<HTMLDivElement | null>(null);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [submittedQuery, setSubmittedQuery] = useState('');
+    const [searchAll, setSearchAll] = useState(false);
+    const homeTab = searchAll && submittedQuery
+        ? 'ALL'
+        : pathname.startsWith('/announcements')
+          ? 'ANNOUNCEMENTS'
+          : pathname.startsWith('/resources')
+            ? 'RESOURCES'
+            : pathname.startsWith('/lost-found')
+              ? 'LOST_AND_FOUND'
+              : 'POSTS';
+    const [suggestions, setSuggestions] = useState<PostItem[]>([]);
+    const [searchFocused, setSearchFocused] = useState(false);
+    const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const searchContainerRef = useRef<HTMLElement | null>(null);
+
+    useEffect(() => {
+        if (searchOpen) {
+            searchInputRef.current?.focus();
+            setSearchFocused(true);
+        }
+    }, [searchOpen]);
+
+    useEffect(() => {
+        if (searchOpen && searchFocused) {
+            document.body.style.overflow = 'hidden';
+        } else {
+            document.body.style.overflow = '';
+        }
+        return () => {
+            document.body.style.overflow = '';
+        };
+    }, [searchOpen, searchFocused]);
+
+    useEffect(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (!searchOpen || q.length < 2) {
+            setSuggestions([]);
+            return;
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(async () => {
+            try {
+                const { data } = await api.get<PostItem[] | { content?: PostItem[] }>('/posts', { signal: controller.signal });
+                const list = Array.isArray(data) ? data : data?.content || [];
+                const matched = list
+                    .filter(
+                        (p) =>
+                            (p.title || '').toLowerCase().includes(q) ||
+                            (p.content || '').toLowerCase().includes(q) ||
+                            (p.authorName || '').toLowerCase().includes(q)
+                    )
+                    .slice(0, 6);
+                setSuggestions(matched);
+            } catch (err: unknown) {
+                const e = err as { name?: string; code?: string };
+                if (e?.name !== 'CanceledError' && e?.code !== 'ERR_CANCELED') {
+                    setSuggestions([]);
+                }
+            }
+        }, 400);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [searchOpen, searchQuery]);
+
+    const [prefs, setPrefs] = useState(() =>
+        readStorageJson('userPreferences', { emailNotifs: true, pushNotifs: true })
+    );
+    const [privacy, setPrivacy] = useState(() =>
+        readStorageJson('userPrivacy', { scope: 'ALL', showPhoto: true })
+    );
+    const token = localStorage.getItem('token');
+    const user = readStorageJson<Partial<UserProfileType> | null>('user', null);
+    const isAuthenticated = Boolean(token && user);
+
+    const updatePrefs = (next: Partial<typeof prefs>) => {
+        const updated = { ...prefs, ...next };
+        setPrefs(updated);
+        localStorage.setItem('userPreferences', JSON.stringify(updated));
+    };
+
+    const updatePrivacy = (next: Partial<typeof privacy>) => {
+        const updated = { ...privacy, ...next };
+        setPrivacy(updated);
+        localStorage.setItem('userPrivacy', JSON.stringify(updated));
+    };
+
+    const activeTab = (
+        pathname === '/explore' || pathname === '/search'
+            ? 'EXPLORE'
+            : pathname === '/notifications'
+              ? 'NOTIFICATIONS'
+              : pathname.startsWith('/profile') || pathname.startsWith('/@')
+                ? 'PROFILE'
+                : 'HOME'
+    ) as 'HOME' | 'EXPLORE' | 'NOTIFICATIONS' | 'PROFILE' | 'ANNOUNCEMENTS' | 'REPOSITORY';
+
+    useEffect(() => {
+        setTabsVisible(true);
+    }, [homeTab, activeTab, pathname]);
+
+    useEffect(() => {
+        if (activeTab === 'PROFILE') return;
+        const tabTitle =
+            activeTab === 'ANNOUNCEMENTS'
+                ? 'Announcements'
+                : activeTab === 'REPOSITORY'
+                  ? 'Resources'
+                  : activeTab === 'EXPLORE'
+                    ? 'Explore'
+                    : activeTab === 'NOTIFICATIONS'
+                      ? 'Notifications'
+                      : homeTab === 'ANNOUNCEMENTS'
+                        ? 'Announcements'
+                        : homeTab === 'RESOURCES'
+                          ? 'Resources'
+                          : homeTab === 'LOST_AND_FOUND'
+                            ? 'Lost & Found'
+                            : homeTab === 'ALL'
+                              ? 'Search'
+                              : 'Feed';
+        applyOgMeta({ ...DEFAULT_OG, tabTitle });
+    }, [activeTab, homeTab]);
+
+    useEffect(() => {
+        if (activeTab !== 'HOME') return;
+        lastScrollYRef.current = window.scrollY || 0;
+        const onScroll = () => {
+            if (rafRef.current) return;
+            rafRef.current = requestAnimationFrame(() => {
+                rafRef.current = null;
+                const y = window.scrollY || 0;
+                const delta = y - lastScrollYRef.current;
+                lastScrollYRef.current = y;
+                if (y <= 16) {
+                    setTabsVisible(true);
+                } else if (y > 56 && delta > 10) {
+                    setTabsVisible(false);
+                } else if (delta < -4) {
+                    setTabsVisible(true);
+                }
+            });
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+            window.removeEventListener('scroll', onScroll);
+            if (rafRef.current) cancelAnimationFrame(rafRef.current);
+        };
+    }, [activeTab]);
+
+    const isFeed = activeTab === 'HOME' || activeTab === 'ANNOUNCEMENTS';
+
+    useEffect(() => {
+        if (!fabOpen) return;
+        const onPointerDown = (e: PointerEvent) => {
+            if (fabRef.current && !fabRef.current.contains(e.target as Node)) {
+                setFabOpen(false);
+            }
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setFabOpen(false);
+        };
+        document.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown);
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [fabOpen]);
+
+    const handleLogout = () => {
+        clearAuthSession();
+        navigate('/login', { replace: true });
+    };
+
+    const goTo = (path: string) => {
+        navigate(path);
+    };
+
+    const linkClass = (active: boolean) =>
+        `px-3 py-1.5 rounded-lg text-sm font-medium text-center transition ${
+            active
+                ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+        }`;
+
+    const iconBtnClass = (active: boolean) =>
+        `p-2 rounded-full transition motion-safe:hover:scale-110 motion-safe:active:scale-95 ${
+            active
+                ? 'text-indigo-600 dark:text-indigo-400'
+                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+        }`;
+
+    const links = [
+        {
+            label: 'Feed',
+            path: '/',
+            active: isFeed,
+            icon: <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10" />,
+        },
+        {
+            label: 'Resources',
+            path: '/resources',
+            active: activeTab === 'REPOSITORY',
+            icon: <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />,
+        },
+        {
+            label: 'Profile',
+            path: '/profile',
+            active: activeTab === 'PROFILE',
+            icon: <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z" />,
+        },
+    ];
+
+    const activeIndex = links.findIndex((l) => l.active);
+
+    return (
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+            <style>{`
+                @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+                @keyframes slideIn { from { transform: translateX(100%); } to { transform: none; } }
+            `}</style>
+            {activeTab !== 'PROFILE' && (
+            <header ref={searchContainerRef} className="sticky top-0 z-30 h-14 flex items-center bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md">
+                <div className="w-full px-4 lg:px-8 py-2.5 flex items-center justify-between gap-3">
+                    {searchOpen ? (
+                        <form
+                            role="search"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                setSubmittedQuery(searchQuery.trim());
+                                setSearchAll(Boolean(searchQuery.trim()));
+                                setSuggestions([]);
+                                setSearchFocused(false);
+                                searchInputRef.current?.blur();
+                                if (pathname !== '/' && pathname !== '/posts') {
+                                    navigate('/posts');
+                                }
+                            }}
+                            className="w-full flex items-center gap-2 min-h-[40px]"
+                        >
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearchQuery('');
+                                    setSubmittedQuery('');
+                                    setSearchAll(false);
+                                    setSuggestions([]);
+                                    setSearchOpen(false);
+                                }}
+                                aria-label="Back"
+                                className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                            >
+                                <AltArrowLeftLinearIcon className="w-5 h-5" />
+                            </button>
+                            <div className="relative flex-1 flex items-center min-w-0">
+                                <input
+                                    ref={searchInputRef}
+                                    type="search"
+                                    enterKeyHint="search"
+                                    inputMode="search"
+                                    autoComplete="off"
+                                    autoCorrect="off"
+                                    spellCheck={false}
+                                    value={searchQuery}
+                                    onFocus={() => setSearchFocused(true)}
+                                    onBlur={() => setSearchFocused(false)}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Escape') {
+                                            setSearchQuery('');
+                                            setSuggestions([]);
+                                            setSearchOpen(false);
+                                        }
+                                    }}
+                                    placeholder="Search Utkal Campus..."
+                                    aria-label="Search Utkal Campus"
+                                    className="w-full min-w-0 bg-slate-100 dark:bg-slate-800 rounded-full pl-4 pr-9 py-2 text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSearchQuery('');
+                                            setSubmittedQuery('');
+                                            setSearchAll(false);
+                                            setSuggestions([]);
+                                            searchInputRef.current?.focus();
+                                        }}
+                                        aria-label="Clear search"
+                                        className="absolute right-2.5 w-6 h-6 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xs"
+                                    >
+                                        ✕
+                                    </button>
+                                )}
+                            </div>
+                        </form>
+                    ) : (
+                        <>
+                    <button type="button" onClick={() => navigate('/')} aria-label="Home" className="flex items-center min-h-[40px]">
+                        <span className="text-lg font-extrabold tracking-tight whitespace-nowrap text-slate-900 dark:text-slate-100">
+                            Utkal Campus
+                        </span>
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search" className={iconBtnClass(false)}>
+                            <MagnifierLinearIcon className="w-5 h-5" />
+                        </button>
+                        <NotificationBell/>
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                if (user?.username) {
+                                    navigate(`/@${encodeURIComponent(user.username)}`);
+                                    return;
+                                }
+                                try {
+                                    const res = await api.get<UserProfileType>('/profile');
+                                    if (res.data?.username) {
+                                        const updated = { ...(user || {}), username: res.data.username };
+                                        localStorage.setItem('user', JSON.stringify(updated));
+                                        navigate(`/@${encodeURIComponent(res.data.username)}`);
+                                        return;
+                                    }
+                                } catch {
+                                }
+                                navigate('/profile');
+                            }}
+                            aria-label="Profile"
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                        >
+                            {user?.profilePictureUrl && privacy?.showPhoto ? (
+                                <Avatar
+                                    src={user.profilePictureUrl}
+                                    name={user.fullName}
+                                    sizeClass="w-7 h-7 text-xs font-semibold"
+                                />
+                            ) : (
+                                <UserLinearIcon className="w-5 h-5" />
+                            )}
+                        </button>
+                    </div>
+                        </>
+                    )}
+                </div>
+                {searchOpen && searchFocused && (
+                    <div className="fixed inset-x-0 top-[61px] bottom-0 z-40 bg-slate-50 dark:bg-slate-950 overflow-y-auto px-4 lg:px-8 py-2">
+                        {suggestions.length > 0 && (
+                            <div className="max-w-2xl mx-auto divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                                {suggestions.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                            setSearchFocused(false);
+                                            setSearchOpen(false);
+                                            searchInputRef.current?.blur();
+                                            navigate(`/posts/${item.id}`, { state: { post: item } });
+                                        }}
+                                        className="w-full py-3 text-left hover:bg-slate-100/70 dark:hover:bg-slate-900/70 rounded-lg px-2 transition"
+                                    >
+                                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                                            {item.title || item.content}
+                                        </div>
+                                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                            {item.authorName}
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </header>
+            )}
+
+            
+
+            <main className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-8">
+                <div key={activeTab} className="motion-safe:animate-[fadeUp_.35s_ease-out]">
+                    {activeTab === 'HOME' && (
+                        <div className="space-y-4">
+                            <div
+                                className={`sticky top-14 z-20 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md transition-transform duration-150 ease-out ${
+                                    tabsVisible
+                                        ? 'translate-y-0 opacity-100 pointer-events-auto'
+                                        : '-translate-y-full opacity-0 pointer-events-none'
+                                }`}
+                            >
+                            <div role="tablist" aria-label="Home sections" className="flex items-center gap-5 overflow-x-auto no-scrollbar border-b border-slate-200 dark:border-slate-800">
+                                {[
+                                    ...(submittedQuery ? [{ key: 'ALL', label: 'All' }] : []),
+                                    { key: 'POSTS', label: 'Posts' },
+                                    { key: 'ANNOUNCEMENTS', label: 'Announcements' },
+                                    { key: 'RESOURCES', label: 'Resources' },
+                                    { key: 'LOST_AND_FOUND', label: 'Lost & Found' },
+                                ].map((t) => {
+                                    const active = homeTab === t.key;
+                                    return (
+                                        <button
+                                            key={t.key}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={active}
+                                            onClick={() => {
+                                                if (t.key === 'ALL') {
+                                                    setSearchAll(true);
+                                                    return;
+                                                }
+                                                setSearchAll(false);
+                                                const routeMap: Record<string, string> = {
+                                                    POSTS: '/posts',
+                                                    ANNOUNCEMENTS: '/announcements',
+                                                    RESOURCES: '/resources',
+                                                    LOST_AND_FOUND: '/lost-found',
+                                                };
+                                                if (routeMap[t.key]) {
+                                                    navigate(routeMap[t.key]);
+                                                }
+                                            }}
+                                            className={`min-h-[40px] pb-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${
+                                                active
+                                                    ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                                                    : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                                            }`}
+                                        >
+                                            {t.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            </div>
+                            {homeTab === 'ALL' && submittedQuery && (
+                                <UnifiedSearchResults query={submittedQuery} />
+                            )}
+                            {homeTab === 'POSTS' && <CampusFeed searchQuery={submittedQuery} />}
+                            {homeTab === 'ANNOUNCEMENTS' && <AnnouncementsPage searchQuery={submittedQuery} />}
+                            {homeTab === 'RESOURCES' && <ResourcesVault searchQuery={submittedQuery} />}
+                            {homeTab === 'LOST_AND_FOUND' && (
+                                <CampusFeed searchQuery={submittedQuery} categoryFilter="LOST_AND_FOUND" />
+                            )}
+                        </div>
+                    )}
+                    {activeTab === 'ANNOUNCEMENTS' && <AnnouncementsPage searchQuery={submittedQuery} />}
+                    {activeTab === 'REPOSITORY' && <ResourcesVault />}
+                    {activeTab === 'EXPLORE' && <SearchPage />}
+                    {activeTab === 'NOTIFICATIONS' && <NotificationsPage />}
+                    {activeTab === 'PROFILE' && <UserProfile key={`${pathname}:${user?.id || 'anon'}`} />}
+                </div>
+            </main>
+
+            {isAuthenticated && activeTab !== 'PROFILE' && (
+                <div ref={fabRef} className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-2">
+                    {fabOpen && (
+                        <div className="flex flex-col items-end gap-1.5 mb-1">
+                            {[
+                                { label: 'Resources', to: '/resources/new' },
+                                { label: 'Lost & Found', to: '/lost-found/new' },
+                                { label: 'Announcement', to: '/announcements/new' },
+                                { label: 'Post', to: '/posts/new' },
+                            ].map((item) => (
+                                <button
+                                    key={item.to}
+                                    type="button"
+                                    onClick={() => {
+                                        setFabOpen(false);
+                                        navigate(item.to);
+                                    }}
+                                    className="px-3.5 py-2 rounded-full text-xs font-semibold bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition whitespace-nowrap"
+                                >
+                                    {item.label}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setFabOpen((o) => !o)}
+                        aria-label="Create"
+                        aria-expanded={fabOpen}
+                        className="w-14 h-14 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg flex items-center justify-center text-2xl font-light transition-transform"
+                    >
+                        <span className={`transition-transform duration-200 ${fabOpen ? 'rotate-45' : ''}`}>
+                            +
+                        </span>
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}

@@ -4,6 +4,50 @@ This file is the single source of truth for AI agents and developers working on 
 
 ---
 
+## 0. Mandatory Pre-Coding Setup & Post-Change Runtime Rule
+
+Before writing, editing, or refactoring any code, **ALWAYS** complete every check below in order:
+
+### 0.1 Pre-Coding Git Sync (Always Pull First)
+
+1. Fetch and prune all remote refs from origin:
+   ```bash
+   git fetch origin --prune
+   ```
+2. Pull the latest changes (`--ff-only`) for `main`, `develop`, and all other local/remote-tracked branches so no branch is stale before starting work:
+   - Fast-forward `main` and `develop` (and any other remote-tracked branches without uncommitted changes), while strictly obeying Section 1 rules (never commit, rebase, or merge into `main` or `develop` directly during daily feature development).
+   - If currently on an active feature branch with local uncommitted work, fetch origin and pull/fast-forward unaffected branches (or `git fetch origin && git merge --ff-only` / update refs safely) before checking out or continuing on the single active feature branch off `develop`.
+
+### 0.2 Pre-Coding Environment, Toolchain & Local Supabase Setup
+
+Always verify the local environment before coding:
+
+1. **Node.js & npm Check**:
+   - Verify Node.js (`>= 22.0.0`, `26.15.1` LTS recommended) and `npm` are installed (`node -v && npm -v`).
+   - If Node.js is missing or unsupported, install it before proceeding.
+2. **Package Installation**:
+   - Ensure dependencies are installed and up to date (`npm install`), and install any newly required packages via `npm` when changes depend on them.
+3. **Local Supabase Only & Supabase CLI Check**:
+   - Always use **local Supabase** via the **Supabase CLI** for development, database work, auth, and storage — never point local development at a remote/production Supabase project.
+   - Check if the Supabase CLI is installed (`supabase --version`). If missing, install the Supabase CLI before proceeding.
+4. **Instant Local Supabase DB & Storage Sync (Zero Migration Files)**:
+   - Ensure the local Supabase stack is running (`supabase status` or `supabase start`).
+   - **Never create migration files** (`supabase/migrations/*` is strictly forbidden). Maintain only `supabase/schema.sql` and `supabase/seed.sql`.
+   - Whenever database schema, functions, RLS policies, buckets, or seed changes are needed, update `supabase/schema.sql` and/or `supabase/seed.sql` and **instantly apply them to the local DB** (`supabase db reset` or `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/schema.sql -f supabase/seed.sql`).
+5. **Environment Configuration (`.env.example` -> `.env.local`)**:
+   - Inspect `.env.example` and ensure `.env.local` exists with all required variables populated from `.env.example` defaults and live `supabase status` output (`APP_ENV`, `FRONTEND_URL`, `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `JWT_SECRET`, etc.).
+   - Whenever code changes add, rename, or alter environment variables, update both `.env.example` and `.env.local` automatically (never commit real secrets or `.env.local`).
+
+### 0.3 Post-Change Background Execution & Live URL Handoff
+
+After making code changes (and passing checks):
+
+1. Ensure the local Supabase backend (`supabase start`) is running and healthy.
+2. Start (or restart) the unified Next.js application (which serves **both** the frontend UI and the backend `/api/*` Route Handlers) in the **background** (`npm run dev` for development or `npm run build && npm run start` for production verification).
+3. Verify the running server responds cleanly (e.g., `GET /api/health` returns `200 OK`) and **always report the live URL(s)** directly to the user (e.g., `http://localhost:3000` / configured `FRONTEND_URL`, and local Supabase Studio URL when active).
+
+---
+
 ## 1. Branch Management & Git Workflow
 
 ### Main (Production) Branch & Release Policy
@@ -62,7 +106,7 @@ This file is the single source of truth for AI agents and developers working on 
 - Keep working on the active feature branch.
 - **Do NOT commit or push changes unless explicitly instructed by the repository owner.**
 - **Do NOT merge into `develop` until explicitly instructed by the repository owner.**
-- **Mandatory Pre-Flight CI Gate**: Before pushing any code, merging into `develop` or `main`, or opening a PR, always execute the full local CI & production-grade build check (Section 6). If any check fails, stop immediately, do not push/merge/open PR, inform the user with actionable leads, and await guidance.
+- **Mandatory Ultra-Strict Pre-Push CI Gate**: Before **every** `git push`, commit, merge into `develop` or `main`, or PR, always execute the full strict CI gate (`npm run ci`, Section 6). **Push ONLY when every check is 100% green (0 errors, 0 warnings).** If any check fails, **STOP immediately, NEVER push/merge/open PR, fix all errors first**, and re-run `npm run ci` until completely green.
 - When and only when the repository owner gives explicit instruction to merge (e.g., via PR or squash merge) and all local CI checks pass:
   1. Squash merge the active branch into `develop`.
   2. Immediately prune (delete) the feature branch locally (and remotely if tracking) so that only `develop` (with new changes) and `main` (untouched) remain.
@@ -72,20 +116,20 @@ This file is the single source of truth for AI agents and developers working on 
 
 ## 2. System Architecture & Layer Boundaries
 
-Utkal Campus follows a strict **4-tier layered architecture**:
+Utkal Campus is a unified **Next.js 16.5.3 App Router (TypeScript)** full-stack application:
 
-1. **Presentation / UI (`frontend/src/`)**: React 19, Vite 8, Tailwind CSS v4 (`@custom-variant dark`), TipTap, `@solar-icons/react`.
-   - Must **NEVER** import database drivers, execute SQL, or access `service_role` keys.
-   - All API calls go through `frontend/src/api/axios.js` (`/api/*`) and typed DTOs.
-2. **Application / API Layer (`backend/.../controller/`, `service/`)**: Spring Boot 4.2.1 (Java 17), Spring Security, `GlobalExceptionHandler`, `SupabaseStorageService`, `PdfThumbnailService`, `PostMapperService`, `OgImageRenderer`.
-3. **Persistence / Repository Layer (`backend/.../repository/`, `entity/`)**: Spring Data JPA + Hibernate (`ddl-auto=validate`).
-4. **Database & Storage Layer (`backend/src/main/resources/db/`)**: Supabase PostgreSQL (`utkal_campus`), Supabase Auth, and private Supabase Storage buckets (`public = false`).
+1. **Presentation / UI (`src/app/`, `src/components/`, `src/views/`)**: React 19.3.1, Tailwind CSS 4.3.5 (`@custom-variant dark`), TipTap, `@solar-icons/react`.
+   - Client components must **NEVER** import server-only database/service modules or access `SUPABASE_SERVICE_ROLE_KEY`.
+   - All client API calls go through `src/lib/apiClient.ts` (`/api/*`) and typed DTOs.
+2. **Request Interception (`src/proxy.ts`)**: Handles API authentication guards, JWT verification, and security headers (`X-Content-Type-Options: nosniff`).
+3. **Application / API Layer (`src/app/api/**`, `src/lib/`)**: Next.js Route Handlers, `src/lib/auth.ts`, `src/lib/rbac.ts`, `src/lib/postMapper.ts`, `src/lib/storage.ts`, `src/lib/ogRenderer.tsx`, `src/lib/errors.ts`.
+4. **Database & Storage Layer (`supabase/`)**: Supabase PostgreSQL (`utkal_campus`), Supabase Auth, and private Supabase Storage buckets (`public = false`) accessed via `@supabase/supabase-js`.
 
 ---
 
 ## 3. Database, RLS & Private Storage Rules
 
-- **Two Canonical SQL Files Only**: Maintain only `schema.sql` and `seed.sql` (no migration scripts, no legacy compatibility shims).
+- **Two Canonical SQL Files Only & Instant Local Apply**: Maintain only `supabase/schema.sql` and `supabase/seed.sql`. **NEVER create migration files** (`supabase/migrations/*` is strictly banned and blocked by CI). Whenever schema, RLS, storage, or seed updates are needed, edit `supabase/schema.sql` and/or `supabase/seed.sql` and **immediately apply them to the local Supabase PostgreSQL DB** (`supabase db reset` or `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/schema.sql -f supabase/seed.sql`).
 - **RLS Everywhere**: Enable Row Level Security on every table in `public`, revoke broad defaults from `anon`/`authenticated`, and write explicit per-operation (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) policies using `(select auth.uid())`.
 - **Private Storage Buckets Only**: `utkal-resources`, `utkal-resource-previews`, `utkal-media`, and `utkal-avatars` must remain `public = false` with per-bucket `storage.objects` policies. Serve files via short-lived signed URLs or authenticated inline streaming (`Content-Disposition: inline`, `X-Content-Type-Options: nosniff`).
 - **Academic Taxonomy**: `departments` and `courses` (with `short_name`) are closed allowlists. User `department_id` is always auto-derived on the server from `course_id`, and new OAuth users start with `course_id = NULL`, `department_id = NULL`.
@@ -102,7 +146,7 @@ Utkal Campus follows a strict **4-tier layered architecture**:
 
 ## 5. UI & Code Hygiene Rules
 
-- **Zero Comments**: Source files (`.java`, `.js`, `.jsx`, `.ts`, `.tsx`, `.css`) must contain zero comments.
+- **Zero Comments**: Source files (`.js`, `.jsx`, `.ts`, `.tsx`, `.css`) must contain zero comments.
 - **Toast Notifications**: Right-aligned, content-sized, borderless, iconless, swipe-to-dismiss, with no close (`×`) button; `Undo` action rendered only for destructive actions; calm non-red styling for errors.
 - **Destructive Red Only**: Reserve red strictly for destructive actions (and the soft rose Lost tint on Lost & Found cards).
 - **Character Counters**: Hide character counts below `85%` of `maxLength`; show calm neutral/amber counts only near or over the limit.
@@ -111,14 +155,25 @@ Utkal Campus follows a strict **4-tier layered architecture**:
 
 ---
 
-## 6. Pre-Flight CI Gate
+## 6. Ultra-Strict Pre-Push CI Gate
 
-Before committing, pushing, or merging:
+Before committing, pushing to any remote branch, merging, or opening a PR, run the full strict CI gate (`npm run ci`) and verify **all** checks pass with **zero errors and zero warnings**:
 
 ```bash
-npm --prefix frontend run build
-cd backend && ./mvnw test
+npm run ci
 ```
+
+`npm run ci` strictly enforces all of the following (and blocks `git push` via `.githooks/pre-push` and GitHub Actions `.github/workflows/ci.yml`):
+
+1. **Zero Prohibited JS Files**: Fails if any `.js`, `.jsx`, `.mjs`, or `.cjs` file exists outside `node_modules/`, `.next/`, and `.git/`.
+2. **Canonical DB & Clean Repo Check**: Fails if `supabase/migrations/`, `backend/`, `frontend/`, `middleware.ts`, `src/middleware.ts`, or tracked `.env*` secrets exist, or if `supabase/schema.sql` / `supabase/seed.sql` are missing.
+3. **Zero Comments & Zero `any` Policy**: Fails if any comments or disallowed `any` types exist in TypeScript/TSX/CSS source files.
+4. **Strict TypeScript (`npm run typecheck`)**: `tsc --noEmit` with `strict`, `allowJs: false`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noImplicitOverride`, and `forceConsistentCasingInFileNames`.
+5. **Strict ESLint (`npm run lint`)**: ESLint with `react-hooks/rules-of-hooks: error`, `react-hooks/exhaustive-deps: error`, strict JS/TS rules, and `--max-warnings=0`.
+6. **Full Test Suite (`npm test`)**: All unit and route integration tests pass (`0` failed, `0` skipped).
+7. **Production Build (`npm run build`)**: Clean Next.js production bundle compilation.
+
+**Rule:** Never bypass `--no-verify` or push when any check fails or emits a warning. Fix every error first, re-run `npm run ci`, and push **only when 100% green**.
 
 ---
 
@@ -126,7 +181,6 @@ cd backend && ./mvnw test
 
 When the user says `start.prod`:
 
-1. Ensure `frontend/vite.config.js` allows the hostname `k9x4m2p7q8v3n6t1w5z8b2d4f6h7j9.kulesika.in` (serving `https://k9x4m2p7q8v3n6t1w5z8b2d4f6h7j9.kulesika.in/`) in `preview.allowedHosts`.
-2. Build the frontend (`npm --prefix frontend run build`) and start the frontend production preview on port `6000` (`npm --prefix frontend run preview -- --port 6000 --host`) in the background.
-3. Start the backend (`cd backend && ./mvnw spring-boot:run`) in the background.
-4. Verify both the frontend (port `6000`) and backend (port `8080`) are up and listening.
+1. Build the Next.js production bundle (`npm run build`).
+2. Start the Next.js production server (`npm run start`) in the background (serving `https://k9x4m2p7q8v3n6t1w5z8b2d4f6h7j9.kulesika.in/`).
+3. Verify the server is up and `/api/health` responds `200 OK`.

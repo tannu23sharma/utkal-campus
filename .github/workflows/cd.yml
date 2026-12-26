@@ -10,57 +10,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build Release Artifacts
+  verify-and-build:
+    name: Strict CI Gate & Next.js Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22 LTS
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
-      - name: Build frontend
-        run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: maven
+      - name: Run strict CI gate
+        run: npm run ci
 
-      - name: Build backend JAR
-        working-directory: backend
-        run: |
-          chmod +x mvnw
-          ./mvnw -B -DskipTests package
-
-      - name: Upload release bundle
+      - name: Upload Next.js production bundle
         uses: actions/upload-artifact@v4
         with:
-          name: release-artifacts
+          name: nextjs-build
           path: |
-            frontend/dist
-            backend/target/*.jar
+            .next
+            package.json
+            package-lock.json
+            next.config.ts
+            public
           retention-days: 7
 
   deploy:
     name: Deploy to Production VPS
-    needs: build
+    needs: verify-and-build
     if: github.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Download release bundle
         uses: actions/download-artifact@v4
         with:
-          name: release-artifacts
+          name: nextjs-build
           path: release
 
       - name: Configure SSH
@@ -73,12 +63,11 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
 
-      - name: Sync artifacts & restart services
+      - name: Sync Next.js app & restart service
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
-          rsync -avz --delete -e "ssh -i ~/.ssh/id_deploy" release/frontend/dist/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/frontend/dist/"
-          rsync -avz -e "ssh -i ~/.ssh/id_deploy" release/backend/target/*.jar "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/backend/app.jar"
-          ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && (systemctl restart utkal-backend utkal-frontend || true)"
+          rsync -avz --delete -e "ssh -i ~/.ssh/id_deploy" release/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+          ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && npm ci --omit=dev && (systemctl restart utkal-campus || true)"

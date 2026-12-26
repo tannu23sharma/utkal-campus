@@ -1,0 +1,35 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getCurrentUser } from '@/lib/auth';
+import { handleApiError } from '@/lib/errors';
+
+const SUPPORTED_PROVIDERS = new Set(['google', 'github', 'microsoft']);
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ provider: string }> }
+) {
+  try {
+    const { provider } = await context.params;
+    const normalized = (provider || '').trim().toLowerCase();
+    if (!SUPPORTED_PROVIDERS.has(normalized)) {
+      return NextResponse.json(
+        {
+          error: 'Unsupported OAuth provider.',
+          message: 'Unsupported OAuth provider.',
+        },
+        { status: 400 }
+      );
+    }
+    const user = await getCurrentUser(req);
+    const res = NextResponse.json({ provider: normalized });
+    res.cookies.set('utkal_link_user_id', String(user.id), {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 600,
+    });
+    return res;
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
