@@ -1,18 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isEmailBanned } from '@/lib/admin';
 import {
   findUserByEmail,
   generateUniqueUsername,
   hashPassword,
 } from '@/lib/auth';
-import { ApiError, checkRateLimit, handleApiError } from '@/lib/errors';
+import { ApiError, handleApiError } from '@/lib/errors';
 import { signAppJwt } from '@/lib/jwt';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get('x-forwarded-for') || 'local';
-    checkRateLimit(`register:${ip}`, 15, 60_000);
-
     const body = (await req.json()) as {
       fullName?: string;
       email?: string;
@@ -27,15 +25,25 @@ export async function POST(req: NextRequest) {
       throw new ApiError(400, 'VALIDATION_FAILED');
     }
 
+    if (await isEmailBanned(normalizedEmail)) {
+      return NextResponse.json(
+        {
+          code: 'ACCESS_DENIED',
+          error: "This email can't be used to register.",
+          message: "This email can't be used to register.",
+        },
+        { status: 403 }
+      );
+    }
+
     const existing = await findUserByEmail(normalizedEmail);
     if (existing) {
       return NextResponse.json(
         {
-          code: 'CONFLICT',
-          error: 'That email is already registered.',
-          message: 'That email is already registered.',
+          message:
+            "If this email can be registered, we've sent a confirmation link.",
         },
-        { status: 409 }
+        { status: 202 }
       );
     }
 

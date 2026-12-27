@@ -3,7 +3,8 @@ import type { FormEvent } from 'react';
 import api from "@/lib/apiClient";
 import type { CommentItem, PostItem, UserProfile } from '@/types/campus';
 import { formatRelativeTime } from '../utils/formatTime';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useDismiss } from '../hooks/useDismiss';
 import { useNavigate } from "@/lib/navigation";
 import {
     BookmarkBoldIcon,
@@ -56,6 +57,8 @@ export default function PostCard({
     const [loadingComments, setLoadingComments] = useState(false);
 
     const [showMenu, setShowMenu] = useState(false);
+    const closeMenu = useCallback(() => setShowMenu(false), []);
+    const menuRef = useDismiss<HTMLDivElement>(showMenu, closeMenu, { closeOnScroll: true });
     const [copied, setCopied] = useState(false);
     const [bookmarked, setBookmarked] = useState(() => {
         const saved = readStorageJson<number[]>('bookmarkedPosts', []);
@@ -63,14 +66,23 @@ export default function PostCard({
     });
 
     const toggleBookmark = () => {
+        const wasBookmarked = bookmarked;
         const saved = readStorageJson<number[]>('bookmarkedPosts', []);
-        const list = Array.isArray(saved) ? saved : [];
-        const next = bookmarked ? list.filter((id) => id !== post.id) : [...list, post.id];
-        localStorage.setItem('bookmarkedPosts', JSON.stringify(next));
-        if (!bookmarked) {
-            api.post(`/posts/${post.id}/bookmark`).catch(() => {});
+        const prevList = Array.isArray(saved) ? saved : [];
+        const nextList = wasBookmarked
+            ? prevList.filter((id) => id !== post.id)
+            : prevList.includes(post.id)
+              ? prevList
+              : [...prevList, post.id];
+        localStorage.setItem('bookmarkedPosts', JSON.stringify(nextList));
+        setBookmarked(!wasBookmarked);
+        if (!wasBookmarked) {
+            api.post(`/posts/${post.id}/bookmark`).catch(() => {
+                localStorage.setItem('bookmarkedPosts', JSON.stringify(prevList));
+                setBookmarked(wasBookmarked);
+                toast.error("Couldn't update bookmark. Please try again.");
+            });
         }
-        setBookmarked(!bookmarked);
     };
 
     const [replyText, setReplyText] = useState('');
@@ -159,7 +171,7 @@ export default function PostCard({
             onMouseEnter={prefetchPost}
             onFocus={prefetchPost}
             onClick={() => navigate(getItemSharePath(post), { state: { post } })}
-            className={`py-2.5 px-2 sm:px-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-col cursor-pointer ${
+            className={`py-2.5 px-2 sm:px-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-col cursor-pointer select-none ${
                 lfStyle ? `${lfStyle.surface} rounded-xl mb-1.5 border-b-0` : ''
             }`}
         >
@@ -193,7 +205,7 @@ export default function PostCard({
                         size="sm"
                     />
 
-                    <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <div ref={menuRef} className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                             type="button"
                             onClick={(e) => {

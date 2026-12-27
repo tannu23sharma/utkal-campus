@@ -4,6 +4,7 @@ const MAX_GUARD_PIXELS = 64_000_000;
 const PDF_IMAGE_MAX_DIM = 2000;
 const PDF_IMAGE_JPEG_QUALITY = 0.8;
 const MIN_IMAGE_COMPRESS_BYTES = 100 * 1024;
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MIN_PDF_COMPRESS_BYTES = 5 * 1024 * 1024;
 const COMPRESS_TIMEOUT_MS = 8000;
 
@@ -316,8 +317,12 @@ export async function compressForUpload(file: File): Promise<File> {
   if (isPdf && file.size < MIN_PDF_COMPRESS_BYTES) {
     return file;
   }
+  let finalFile = file;
   if (!isCompressibleImage && !isPdf) {
-    return file;
+    if (finalFile.size > MAX_UPLOAD_BYTES) {
+      throw new Error('Maximum file size is 50MiB.');
+    }
+    return finalFile;
   }
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -330,10 +335,14 @@ export async function compressForUpload(file: File): Promise<File> {
         timeoutId = setTimeout(() => resolve(file), COMPRESS_TIMEOUT_MS);
       }),
     ]);
-    return result && result.size > 0 && result.size < file.size ? result : file;
+    finalFile = result && result.size > 0 && result.size < file.size ? result : file;
   } catch {
-    return file;
+    finalFile = file;
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
   }
+  if (finalFile.size > MAX_UPLOAD_BYTES) {
+    throw new Error('Maximum file size is 50MiB.');
+  }
+  return finalFile;
 }

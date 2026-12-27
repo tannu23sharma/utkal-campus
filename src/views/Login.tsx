@@ -41,7 +41,7 @@ export default function Login() {
     '!bg-white dark:!bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:focus:ring-indigo-400/40';
 
   return (
-    <div className="h-dvh overflow-hidden flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-950 px-5 py-2 transition-colors">
+    <div className="h-dvh overflow-hidden flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-950 px-5 py-2 transition-colors select-none">
       <div className="max-w-sm w-full min-h-0">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">

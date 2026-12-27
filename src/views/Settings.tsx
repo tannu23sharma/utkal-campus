@@ -6,6 +6,8 @@ import {
   LockLinearIcon,
 } from '@solar-icons/react';
 import { useSmartBack } from '../utils/useSmartBack';
+import type { Provider } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
 import api from '@/lib/apiClient';
 import ThemeToggle from '../components/ThemeToggle';
 import { clearAuthSession } from '../utils/authSession';
@@ -262,10 +264,25 @@ export default function Settings() {
 
   const handleLinkProvider = async (providerId: string) => {
     if (busyProvider) return;
+    if (!supabase) {
+      toast.error("Couldn't connect that account.");
+      return;
+    }
     setBusyProvider(providerId);
     try {
       await api.post(`/auth/security/link-intent/${providerId}`);
-      window.location.assign(`/oauth2/authorization/${providerId}`);
+      const supabaseProvider: Provider =
+        providerId === 'microsoft' ? 'azure' : (providerId as Provider);
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: supabaseProvider,
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) {
+        setBusyProvider(null);
+        toast.error("Couldn't connect that account.");
+      }
     } catch (err: unknown) {
       setBusyProvider(null);
       toast.error(getApiErrorMessage(err, "Couldn't connect that account."));

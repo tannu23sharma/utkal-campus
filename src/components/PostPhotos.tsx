@@ -42,7 +42,7 @@ function BlurPhoto({ src, alt, className, draggable }: BlurPhotoProps) {
   return (
     <div className="relative w-full h-full bg-slate-200/70 dark:bg-slate-800/70 overflow-hidden">
       <div
-        className={`absolute inset-0 bg-gradient-to-br from-slate-200 via-slate-100 to-slate-200 dark:from-slate-800 dark:via-slate-900 dark:to-slate-800 transition-opacity duration-300 ${
+        className={`absolute inset-0 bg-slate-200 dark:bg-slate-800 transition-opacity duration-200 ${
           ready ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       />

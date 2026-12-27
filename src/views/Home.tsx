@@ -423,7 +423,7 @@ export default function Home() {
 
             
 
-            <main className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-8">
+            <main className="max-w-3xl mx-auto px-3 sm:px-4 pt-0.5 pb-4 sm:pt-1 sm:pb-8">
                 <div key={activeTab} className="motion-safe:animate-[fadeUp_.35s_ease-out]">
                     {activeTab === 'HOME' && (
                         <div className="space-y-4">
@@ -434,7 +434,7 @@ export default function Home() {
                                         : '-translate-y-full opacity-0 pointer-events-none'
                                 }`}
                             >
-                            <div role="tablist" aria-label="Home sections" className="flex items-center gap-5 overflow-x-auto no-scrollbar border-b border-slate-200 dark:border-slate-800">
+                            <div role="tablist" aria-label="Home sections" className="flex items-center gap-5 overflow-x-auto no-scrollbar border-b border-slate-200/50 dark:border-slate-800/50">
                                 {[
                                     ...(submittedQuery ? [{ key: 'ALL', label: 'All' }] : []),
                                     { key: 'POSTS', label: 'Posts' },
@@ -470,7 +470,7 @@ export default function Home() {
                                                     window.history.pushState(null, '', nextRoute);
                                                 }
                                             }}
-                                            className={`min-h-[40px] pb-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${
+                                            className={`min-h-[34px] pt-1 pb-1.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${
                                                 active
                                                     ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
                                                     : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'

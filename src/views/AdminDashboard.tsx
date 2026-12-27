@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDismiss } from '../hooks/useDismiss';
 import {
   AltArrowLeftLinearIcon,
   HamburgerMenuLinearIcon,
@@ -120,6 +121,8 @@ export default function AdminDashboard() {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [selectedUser, setSelectedUser] = useState<AdminUserRow | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const closeUserMenu = useCallback(() => setUserMenuOpen(false), []);
+  const userMenuRef = useDismiss<HTMLDivElement>(userMenuOpen, closeUserMenu, { closeOnScroll: true });
   const [userBusy, setUserBusy] = useState(false);
   const [confirmUserAction, setConfirmUserAction] = useState<{
     type: 'dismiss' | 'restore' | 'ban' | 'unban' | 'delete';
@@ -752,7 +755,7 @@ export default function AdminDashboard() {
                       Back to users
                     </button>
                     {isAdmin && (
-                      <div className="relative">
+                      <div ref={userMenuRef} className="relative">
                         <button
                           type="button"
                           onClick={() => setUserMenuOpen((o) => !o)}

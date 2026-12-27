@@ -188,6 +188,23 @@ export async function toPostDtos(
   const rawAvatars = posts.map((post) => unwrapAuthor(post.users).profile_picture_url);
   const signedAvatars = await resolveSignedUrls(rawAvatars);
 
+  const rawImagesPerPost = posts.map((post) => {
+    const id = Number(post.id);
+    const list = imagesByPost.get(id);
+    if (list && list.length > 0) return list;
+    return post.image_url ? [post.image_url] : [];
+  });
+  const flatRawImages = rawImagesPerPost.flat();
+  const flatSignedImages =
+    flatRawImages.length > 0 ? await resolveSignedUrls(flatRawImages) : [];
+  let imageCursor = 0;
+  const signedImagesPerPost = rawImagesPerPost.map((list) =>
+    list.map((raw) => {
+      const signed = flatSignedImages[imageCursor++] ?? raw;
+      return signed ?? raw;
+    })
+  );
+
   return posts.map((post, idx) => {
     const id = Number(post.id);
     const authorId = Number(post.author_id);
@@ -199,6 +216,7 @@ export async function toPostDtos(
       post.thread_id && post.thread_id.trim()
         ? threadCounts.get(post.thread_id) ?? 1
         : 1;
+    const postImages = signedImagesPerPost[idx] ?? [];
 
     return {
       id,
@@ -223,13 +241,8 @@ export async function toPostDtos(
       authorName: author.full_name,
       authorAvatarUrl: signedAvatars[idx] ?? author.profile_picture_url,
       lostFoundStatus: post.lost_found_status,
-      imageUrl: (imagesByPost.get(id)?.[0] ?? post.image_url) || null,
-      imageUrls:
-        imagesByPost.get(id) && (imagesByPost.get(id)?.length ?? 0) > 0
-          ? (imagesByPost.get(id) as string[])
-          : post.image_url
-            ? [post.image_url]
-            : [],
+      imageUrl: postImages[0] ?? null,
+      imageUrls: postImages,
       likeCount: likeCounts.get(id) ?? 0,
       commentCount: commentCounts.get(id) ?? 0,
       likedByCurrentUser: likedIds.has(id),
@@ -300,6 +313,13 @@ export async function toCommentTree(
     }
   }
 
+  const rawAvatars = allComments.map((c) => unwrapAuthor(c.users).profile_picture_url);
+  const signedAvatars = await resolveSignedUrls(rawAvatars);
+  const signedAvatarByCommentId = new Map<number, string | null>();
+  allComments.forEach((c, idx) => {
+    signedAvatarByCommentId.set(Number(c.id), signedAvatars[idx] ?? unwrapAuthor(c.users).profile_picture_url);
+  });
+
   const mapOne = (c: CommentRow, replies: CommentDto[]): CommentDto => {
     const id = Number(c.id);
     const authorId = Number(c.author_id);
@@ -320,7 +340,7 @@ export async function toCommentTree(
       authorId,
       authorUsername: author.username,
       authorName: author.full_name,
-      authorAvatarUrl: author.profile_picture_url,
+      authorAvatarUrl: signedAvatarByCommentId.get(id) ?? author.profile_picture_url,
       replyToName: c.reply_to_name,
       parentCommentId:
         c.parent_comment_id !== null ? Number(c.parent_comment_id) : null,

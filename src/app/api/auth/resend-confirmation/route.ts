@@ -1,13 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { findUserByEmail } from '@/lib/auth';
-import { checkRateLimit, handleApiError } from '@/lib/errors';
+import { handleApiError } from '@/lib/errors';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get('x-forwarded-for') || 'local';
-    checkRateLimit(`resend:${ip}`, 10, 60_000);
 
     const body = (await req.json()) as { email?: string };
     const rawEmail = body?.email;

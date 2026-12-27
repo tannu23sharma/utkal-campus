@@ -1,14 +1,13 @@
 import { createHash, randomInt } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifyPassword } from '@/lib/auth';
-import { checkRateLimit, handleApiError } from '@/lib/errors';
+import { handleApiError } from '@/lib/errors';
 import { hasActivePassword } from '@/lib/securityPayload';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser(req);
-    checkRateLimit(`otp-send:${user.id}`, 5, 60_000);
 
     let body: { currentPassword?: string } = {};
     try {

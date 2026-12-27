@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useDismiss } from '../hooks/useDismiss';
 import { useNavigate } from '@/lib/navigation';
 import { DownloadLinearIcon } from '@solar-icons/react';
 import type { ResourceItem } from '@/types/campus';
@@ -28,6 +29,8 @@ export default function ResourceCard({
 }: ResourceCardProps) {
   const navigate = useNavigate();
   const [showMenu, setShowMenu] = useState(false);
+  const closeMenu = useCallback(() => setShowMenu(false), []);
+  const menuRef = useDismiss<HTMLDivElement>(showMenu, closeMenu, { closeOnScroll: true });
   const [showViewer, setShowViewer] = useState(false);
   const [liked, setLiked] = useState(() => {
     const ids = readStorageJson<unknown[]>('likedResources', []);
@@ -77,7 +80,9 @@ export default function ResourceCard({
             navigate(resourcePath(doc));
           }
         }}
-        className="py-2.5 px-2 flex items-start gap-3 rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-900/70 cursor-pointer transition"
+        className={`py-2.5 px-2 flex items-start gap-3 rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-900/70 cursor-pointer transition ${
+          inDetail ? 'select-text' : 'select-none'
+        }`}
       >
         <Avatar
           src={doc.uploaderAvatarUrl}
@@ -92,6 +97,7 @@ export default function ResourceCard({
 
             {doc.isUploader && (
               <div
+                ref={menuRef}
                 className="relative shrink-0"
                 onClick={(e) => e.stopPropagation()}
               >

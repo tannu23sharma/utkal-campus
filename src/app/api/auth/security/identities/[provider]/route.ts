@@ -4,7 +4,7 @@ import { handleApiError } from '@/lib/errors';
 import { buildSecurityPayload, hasActivePassword } from '@/lib/securityPayload';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
-const SUPPORTED_PROVIDERS = new Set(['google', 'github', 'microsoft']);
+const SUPPORTED_PROVIDERS = new Set(['google', 'github', 'microsoft', 'azure']);
 
 export async function DELETE(
   req: NextRequest,

@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isEmailBanned } from '@/lib/admin';
 import { findUserByEmail, verifyPassword } from '@/lib/auth';
-import { checkRateLimit, handleApiError } from '@/lib/errors';
+import { handleApiError } from '@/lib/errors';
 import { signAppJwt } from '@/lib/jwt';
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get('x-forwarded-for') || 'local';
-    checkRateLimit(`login:${ip}`, 30, 60_000);
-
     const body = (await req.json()) as { email?: string; password?: string };
     const normalizedEmail = (body?.email || '').trim().toLowerCase();
     const rawPassword = body?.password || '';
