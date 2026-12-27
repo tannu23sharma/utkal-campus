@@ -13,7 +13,7 @@ function escapeHtml(str: string): string {
 export async function GET(req: NextRequest) {
   const path = req.nextUrl.searchParams.get('path') || '/';
   const origin =
-    process.env.FRONTEND_URL?.replace(/\/$/, '') || req.nextUrl.origin;
+    process.env.APP_URL?.replace(/\/$/, '') || req.nextUrl.origin;
   const m = await resolveOgMeta(path, origin);
 
   const t = escapeHtml(m.title);

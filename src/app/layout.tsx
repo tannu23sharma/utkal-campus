@@ -3,7 +3,7 @@ import AppProviders from '@/components/AppProviders';
 import './globals.css';
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.FRONTEND_URL || 'http://localhost:3000'),
+  metadataBase: new URL(process.env.APP_URL || 'http://localhost:3000'),
   title: 'Utkal Campus',
   description:
     'Campus announcements, discussions, shared study notes, and lost & found at Utkal University.',

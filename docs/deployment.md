@@ -57,7 +57,7 @@ Set these in **Vercel Project → Settings → Environment Variables** (or `.env
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Supabase anon/publishable key (browser PKCE OAuth) |
 | `JWT_SECRET` | Yes | Random >= 32-character secret for app session JWTs |
 | `JWT_EXPIRATION` | No | Token lifetime in ms (default `86400000` = 24h) |
-| `FRONTEND_URL` | Yes | `https://<your-vercel-domain>` (used for canonical OG URLs) |
+| `APP_URL` | Yes | `https://<your-vercel-domain>` (used for canonical OG & share URLs) |
 | `GOOGLE_CLIENT_ID` | No | Google OAuth Client ID |
 
 ---

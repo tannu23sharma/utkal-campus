@@ -14,7 +14,7 @@ export async function generateMetadata({
     notFound();
   }
   const origin =
-    process.env.FRONTEND_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+    process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
   try {
     const meta = await resolveOgMeta(`/${decoded}`, origin);
     return {

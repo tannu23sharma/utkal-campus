@@ -6,7 +6,7 @@ export async function GET(req: NextRequest) {
   try {
     const path = req.nextUrl.searchParams.get('path') || '/';
     const origin =
-      process.env.FRONTEND_URL?.replace(/\/$/, '') || req.nextUrl.origin;
+      process.env.APP_URL?.replace(/\/$/, '') || req.nextUrl.origin;
     const meta = await resolveOgMeta(path, origin);
     return NextResponse.json(meta);
   } catch (err) {

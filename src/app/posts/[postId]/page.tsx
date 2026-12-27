@@ -9,7 +9,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { postId } = await params;
   const origin =
-    process.env.FRONTEND_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+    process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
   try {
     const meta = await resolveOgMeta(`/posts/${postId}`, origin);
     return {

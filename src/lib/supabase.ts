@@ -22,26 +22,16 @@ declare global {
 
 export function getSupabaseUrl(): string {
   return (
-    process.env.SUPABASE_URL ||
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    'http://127.0.0.1:54321'
+    process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54331'
   ).replace(/\/$/, '');
 }
 
 export function getSupabaseServiceKey(): string {
-  return (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_SECRET_KEY ||
-    ''
-  ).trim();
+  return (process.env.SUPABASE_SECRET_KEY || '').trim();
 }
 
 export function getSupabasePublishableKey(): string {
-  return (
-    process.env.SUPABASE_PUBLISHABLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    ''
-  ).trim();
+  return (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '').trim();
 }
 
 export function getSupabaseAdmin(): SupabaseClient {
@@ -49,7 +39,7 @@ export function getSupabaseAdmin(): SupabaseClient {
     const url = getSupabaseUrl();
     const key = getSupabaseServiceKey();
     if (!key) {
-      throw new Error('SUPABASE_SERVICE_ROLE_KEY is not configured');
+      throw new Error('SUPABASE_SECRET_KEY is not configured');
     }
     globalThis.__utkalSupabaseAdmin = createClient(url, key, {
       auth: {

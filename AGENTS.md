@@ -35,7 +35,7 @@ Always verify the local environment before coding:
    - **Never create migration files** (`supabase/migrations/*` is strictly forbidden). Maintain only `supabase/schema.sql` and `supabase/seed.sql`.
    - Whenever database schema, functions, RLS policies, buckets, or seed changes are needed, update `supabase/schema.sql` and/or `supabase/seed.sql` and **instantly apply them to the local DB** (`supabase db reset` or `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/schema.sql -f supabase/seed.sql`).
 5. **Environment Configuration (`.env.example` -> `.env.local`)**:
-   - Inspect `.env.example` and ensure `.env.local` exists with all required variables populated from `.env.example` defaults and live `supabase status` output (`APP_ENV`, `FRONTEND_URL`, `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `JWT_SECRET`, etc.).
+   - Inspect `.env.example` and ensure `.env.local` exists with all required variables populated from `.env.example` defaults and live `supabase status` output (`APP_ENV`, `APP_URL`, `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `JWT_SECRET`, etc.).
    - Whenever code changes add, rename, or alter environment variables, update both `.env.example` and `.env.local` automatically (never commit real secrets or `.env.local`).
 
 ### 0.3 Post-Change Background Execution & Live URL Handoff
@@ -44,7 +44,7 @@ After making code changes (and passing checks):
 
 1. Ensure the local Supabase backend (`supabase start`) is running and healthy.
 2. Start (or restart) the unified Next.js application (which serves **both** the frontend UI and the backend `/api/*` Route Handlers) in the **background** (`npm run dev` for development or `npm run build && npm run start` for production verification).
-3. Verify the running server responds cleanly (e.g., `GET /api/health` returns `200 OK`) and **always report the live URL(s)** directly to the user (e.g., `http://localhost:3000` / configured `FRONTEND_URL`, and local Supabase Studio URL when active).
+3. Verify the running server responds cleanly (e.g., `GET /api/health` returns `200 OK`) and **always report the live URL(s)** directly to the user (e.g., `http://localhost:3000` / configured `APP_URL`, and local Supabase Studio URL when active).
 
 ---
 
