@@ -1,13 +1,16 @@
+import { and, desc, eq, ilike, or } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument } from 'pdf-lib';
+import { academicResources, courses, db, users } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import {
-  RESOURCE_SELECT,
+  mapDrizzleResourceRow,
+  resourceSelectColumns,
   toResourceResponse,
   toResourceResponses,
 } from '@/lib/resourceService';
-import type { ResourceRow } from '@/lib/resourceService';
 import {
   deleteStorageRef,
   RESOURCE_PREVIEWS_BUCKET,
@@ -15,7 +18,6 @@ import {
   toStorageRef,
   uploadObject,
 } from '@/lib/storage';
-import { getSupabaseAdmin } from '@/lib/supabase';
 import {
   generatePublicId,
   normalizeSlugParam,
@@ -49,57 +51,59 @@ export async function GET(req: NextRequest) {
     const semesterRaw = sp.get('semester');
     const search = sp.get('search')?.trim() || null;
 
-    const supabase = getSupabaseAdmin();
-    let builder = supabase.from('academic_resources').select(RESOURCE_SELECT);
-
+    const conditions: SQL[] = [];
     if (courseIdRaw) {
       const courseId = Number(courseIdRaw);
       if (!Number.isInteger(courseId) || courseId <= 0) {
         throw new ApiError(400, 'VALIDATION_FAILED');
       }
-      builder = builder.eq('course_id', courseId);
+      conditions.push(eq(academicResources.courseId, courseId));
     }
     if (courseSlug) {
-      builder = builder.eq('course_short_slug', courseSlug);
+      conditions.push(eq(academicResources.courseShortSlug, courseSlug));
     }
     if (yearSlug) {
-      builder = builder.eq('year_slug', yearSlug);
+      conditions.push(eq(academicResources.yearSlug, yearSlug));
     }
     if (subjectSlug) {
-      builder = builder.eq('subject_slug', subjectSlug);
+      conditions.push(eq(academicResources.subjectSlug, subjectSlug));
     }
     if (typeRaw) {
       const type = typeRaw.toUpperCase() as ResourceType;
       if (!VALID_TYPES.has(type)) {
         throw new ApiError(400, 'VALIDATION_FAILED');
       }
-      builder = builder.eq('type', type);
+      conditions.push(eq(academicResources.type, type));
     }
     if (semesterRaw) {
       const sem = Number(semesterRaw);
       if (!Number.isInteger(sem) || sem <= 0) {
         throw new ApiError(400, 'VALIDATION_FAILED');
       }
-      builder = builder.eq('semester', sem);
+      conditions.push(eq(academicResources.semester, sem));
     }
     if (search) {
       const safeSearch = search.replace(/[%_,()]/g, ' ').trim();
       if (safeSearch) {
-        builder = builder.or(
-          `title.ilike.%${safeSearch}%,subject_name.ilike.%${safeSearch}%`
+        const sOr = or(
+          ilike(academicResources.title, `%${safeSearch}%`),
+          ilike(academicResources.subjectName, `%${safeSearch}%`)
         );
+        if (sOr) conditions.push(sOr);
       }
     }
 
-    const { data, error } = await builder.order('created_at', {
-      ascending: false,
-    });
-    if (error) {
-      throw new ApiError(500, 'UNKNOWN');
-    }
+    const rows = await db
+      .select(resourceSelectColumns)
+      .from(academicResources)
+      .leftJoin(courses, eq(academicResources.courseId, courses.id))
+      .leftJoin(users, eq(academicResources.uploadedById, users.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(academicResources.createdAt));
 
-    const rows = (data || []) as unknown as ResourceRow[];
-    return NextResponse.json(await toResourceResponses(rows, currentUser));
+    return NextResponse.json(
+      await toResourceResponses(rows.map(mapDrizzleResourceRow), currentUser)
+    );
   } catch (err) {
     return handleApiError(err);
   }
@@ -138,15 +142,17 @@ export async function POST(req: NextRequest) {
       throw new ApiError(400, 'VALIDATION_FAILED');
     }
 
-    const supabase = getSupabaseAdmin();
-    const { data: validCourse } = await supabase
-      .from('courses')
-      .select('id, short_name')
-      .eq('id', courseId)
-      .eq('is_active', true)
-      .limit(1)
-      .maybeSingle();
+    const courseRows = await db
+      .select({
+        id: courses.id,
+        name: courses.name,
+        shortName: courses.shortName,
+      })
+      .from(courses)
+      .where(and(eq(courses.id, courseId), eq(courses.isActive, true)))
+      .limit(1);
 
+    const validCourse = courseRows[0];
     if (!validCourse) {
       throw new ApiError(
         400,
@@ -166,7 +172,7 @@ export async function POST(req: NextRequest) {
 
     const publicId = generatePublicId();
     const resolvedYear = academicYear || 'Unspecified Year';
-    const courseSlug = slugify(validCourse.short_name, 'general', 60);
+    const courseSlug = slugify(validCourse.shortName, 'general', 60);
     const yearSlug = slugify(resolvedYear, 'unspecified-year', 40);
     const subjectSlug = slugify(subjectName, 'general', 120);
 
@@ -209,36 +215,43 @@ export async function POST(req: NextRequest) {
 
     await uploadObject(RESOURCES_BUCKET, objectKey, fileBytes, detectedMime);
 
-    const { data: inserted, error } = await supabase
-      .from('academic_resources')
-      .insert({
-        public_id: publicId,
-        uploaded_by_id: currentUser.id,
-        course_id: validCourse.id,
-        course_short_slug: courseSlug,
+    const inserted = await db
+      .insert(academicResources)
+      .values({
+        publicId,
+        uploadedById: currentUser.id,
+        courseId: validCourse.id,
+        courseShortSlug: courseSlug,
         title,
-        subject_name: subjectName,
-        subject_slug: subjectSlug,
+        subjectName,
+        subjectSlug,
         semester,
-        academic_year: resolvedYear,
-        year_slug: yearSlug,
+        academicYear: resolvedYear,
+        yearSlug,
         type,
-        file_url: fileRef,
-        preview_image_url: previewRef,
-        page_count: pageCount,
-        original_file_name: originalName,
+        fileUrl: fileRef,
+        previewImageUrl: previewRef,
+        pageCount,
+        originalFileName: originalName,
       })
-      .select(RESOURCE_SELECT)
-      .single();
+      .returning();
 
-    if (error || !inserted) {
+    const row = inserted[0];
+    if (!row) {
       throw new ApiError(500, 'UNKNOWN');
     }
 
-    return NextResponse.json(
-      await toResourceResponse(inserted as unknown as ResourceRow, currentUser),
-      { status: 201 }
-    );
+    const mapped = mapDrizzleResourceRow({
+      ...row,
+      courseName: validCourse.name,
+      courseShortName: validCourse.shortName,
+      uploaderName: currentUser.full_name,
+      uploaderAvatar: currentUser.profile_picture_url,
+    });
+
+    return NextResponse.json(await toResourceResponse(mapped, currentUser), {
+      status: 201,
+    });
   } catch (err) {
     await Promise.all([deleteStorageRef(fileRef), deleteStorageRef(previewRef)]);
     return handleApiError(err);

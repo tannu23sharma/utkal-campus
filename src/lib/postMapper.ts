@@ -1,6 +1,15 @@
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import {
+  commentBookmarks,
+  commentLikes,
+  comments,
+  db,
+  postImages,
+  postLikes,
+  posts as postsTable,
+} from '@/db';
 import type { DbUser } from './auth';
 import { resolveSignedUrls } from './storage';
-import { getSupabaseAdmin } from './supabase';
 
 export interface PostAuthorJoin {
   username: string | null;
@@ -104,7 +113,11 @@ function unwrapAuthor(
   rel: PostAuthorJoin | PostAuthorJoin[] | null | undefined
 ): PostAuthorJoin {
   if (!rel) {
-    return { username: null, full_name: 'Utkal Student', profile_picture_url: null };
+    return {
+      username: null,
+      full_name: 'Utkal Student',
+      profile_picture_url: null,
+    };
   }
   if (Array.isArray(rel)) {
     return (
@@ -119,76 +132,93 @@ function unwrapAuthor(
 }
 
 export async function toPostDtos(
-  posts: PostRow[],
+  postRows: PostRow[],
   currentUser: DbUser | null
 ): Promise<PostDto[]> {
-  if (!posts.length) return [];
+  if (!postRows.length) return [];
 
-  const supabase = getSupabaseAdmin();
-  const postIds = posts.map((p) => Number(p.id));
+  const postIds = postRows.map((p) => Number(p.id));
   const threadIds = Array.from(
     new Set(
-      posts
+      postRows
         .map((p) => p.thread_id)
         .filter((t): t is string => Boolean(t && t.trim()))
     )
   );
 
-  const [likeRes, commentRes, likedRes, threadRes, imgRes] = await Promise.all([
-    supabase.from('post_likes').select('post_id').in('post_id', postIds),
-    supabase.from('comments').select('post_id').in('post_id', postIds),
-    currentUser
-      ? supabase
-          .from('post_likes')
-          .select('post_id')
-          .in('post_id', postIds)
-          .eq('user_id', currentUser.id)
-      : Promise.resolve({ data: [] as { post_id: number }[] }),
-    threadIds.length > 0
-      ? supabase.from('posts').select('thread_id').in('thread_id', threadIds)
-      : Promise.resolve({ data: [] as { thread_id: string | null }[] }),
-    supabase
-      .from('post_images')
-      .select('post_id, storage_ref, sort_order')
-      .in('post_id', postIds)
-      .order('sort_order', { ascending: true }),
-  ]);
+  const [likeRows, commentRows, likedRows, threadRows, imgRows] =
+    await Promise.all([
+      db
+        .select({ postId: postLikes.postId })
+        .from(postLikes)
+        .where(inArray(postLikes.postId, postIds)),
+      db
+        .select({ postId: comments.postId })
+        .from(comments)
+        .where(inArray(comments.postId, postIds)),
+      currentUser
+        ? db
+            .select({ postId: postLikes.postId })
+            .from(postLikes)
+            .where(
+              and(
+                inArray(postLikes.postId, postIds),
+                eq(postLikes.userId, currentUser.id)
+              )
+            )
+        : Promise.resolve([] as { postId: number }[]),
+      threadIds.length > 0
+        ? db
+            .select({ threadId: postsTable.threadId })
+            .from(postsTable)
+            .where(inArray(postsTable.threadId, threadIds))
+        : Promise.resolve([] as { threadId: string | null }[]),
+      db
+        .select({
+          postId: postImages.postId,
+          storageRef: postImages.storageRef,
+          sortOrder: postImages.sortOrder,
+        })
+        .from(postImages)
+        .where(inArray(postImages.postId, postIds))
+        .orderBy(asc(postImages.sortOrder)),
+    ]);
 
   const imagesByPost = new Map<number, string[]>();
-  for (const r of (imgRes.data || []) as { post_id: number; storage_ref: string; sort_order: number }[]) {
-    const pid = Number(r.post_id);
+  for (const r of imgRows) {
+    const pid = Number(r.postId);
     const list = imagesByPost.get(pid) ?? [];
-    list.push(r.storage_ref);
+    list.push(r.storageRef);
     imagesByPost.set(pid, list);
   }
 
   const likeCounts = new Map<number, number>();
-  for (const r of (likeRes.data || []) as { post_id: number }[]) {
-    const pid = Number(r.post_id);
+  for (const r of likeRows) {
+    const pid = Number(r.postId);
     likeCounts.set(pid, (likeCounts.get(pid) ?? 0) + 1);
   }
 
   const commentCounts = new Map<number, number>();
-  for (const r of (commentRes.data || []) as { post_id: number }[]) {
-    const pid = Number(r.post_id);
+  for (const r of commentRows) {
+    const pid = Number(r.postId);
     commentCounts.set(pid, (commentCounts.get(pid) ?? 0) + 1);
   }
 
-  const likedIds = new Set<number>(
-    ((likedRes.data || []) as { post_id: number }[]).map((r) => Number(r.post_id))
-  );
+  const likedIds = new Set<number>(likedRows.map((r) => Number(r.postId)));
 
   const threadCounts = new Map<string, number>();
-  for (const r of (threadRes.data || []) as { thread_id: string | null }[]) {
-    if (r.thread_id) {
-      threadCounts.set(r.thread_id, (threadCounts.get(r.thread_id) ?? 0) + 1);
+  for (const r of threadRows) {
+    if (r.threadId) {
+      threadCounts.set(r.threadId, (threadCounts.get(r.threadId) ?? 0) + 1);
     }
   }
 
-  const rawAvatars = posts.map((post) => unwrapAuthor(post.users).profile_picture_url);
+  const rawAvatars = postRows.map(
+    (post) => unwrapAuthor(post.users).profile_picture_url
+  );
   const signedAvatars = await resolveSignedUrls(rawAvatars);
 
-  const rawImagesPerPost = posts.map((post) => {
+  const rawImagesPerPost = postRows.map((post) => {
     const id = Number(post.id);
     const list = imagesByPost.get(id);
     if (list && list.length > 0) return list;
@@ -205,7 +235,7 @@ export async function toPostDtos(
     })
   );
 
-  return posts.map((post, idx) => {
+  return postRows.map((post, idx) => {
     const id = Number(post.id);
     const authorId = Number(post.author_id);
     const author = unwrapAuthor(post.users);
@@ -214,9 +244,9 @@ export async function toPostDtos(
       (post.category === 'ANNOUNCEMENT' ? 'GENERAL' : null);
     const threadCount =
       post.thread_id && post.thread_id.trim()
-        ? threadCounts.get(post.thread_id) ?? 1
+        ? (threadCounts.get(post.thread_id) ?? 1)
         : 1;
-    const postImages = signedImagesPerPost[idx] ?? [];
+    const imgs = signedImagesPerPost[idx] ?? [];
 
     return {
       id,
@@ -241,8 +271,8 @@ export async function toPostDtos(
       authorName: author.full_name,
       authorAvatarUrl: signedAvatars[idx] ?? author.profile_picture_url,
       lostFoundStatus: post.lost_found_status,
-      imageUrl: postImages[0] ?? null,
-      imageUrls: postImages,
+      imageUrl: imgs[0] ?? null,
+      imageUrls: imgs,
       likeCount: likeCounts.get(id) ?? 0,
       commentCount: commentCounts.get(id) ?? 0,
       likedByCurrentUser: likedIds.has(id),
@@ -262,45 +292,46 @@ export async function toCommentTree(
 ): Promise<CommentDto[]> {
   if (!allComments.length) return [];
 
-  const supabase = getSupabaseAdmin();
   const commentIds = allComments.map((c) => Number(c.id));
 
-  const [likeRes, likedRes, bookmarkedRes] = await Promise.all([
-    supabase
-      .from('comment_likes')
-      .select('comment_id')
-      .in('comment_id', commentIds),
+  const [likeRows, likedRows, bookmarkedRows] = await Promise.all([
+    db
+      .select({ commentId: commentLikes.commentId })
+      .from(commentLikes)
+      .where(inArray(commentLikes.commentId, commentIds)),
     currentUser
-      ? supabase
-          .from('comment_likes')
-          .select('comment_id')
-          .in('comment_id', commentIds)
-          .eq('user_id', currentUser.id)
-      : Promise.resolve({ data: [] as { comment_id: number }[] }),
+      ? db
+          .select({ commentId: commentLikes.commentId })
+          .from(commentLikes)
+          .where(
+            and(
+              inArray(commentLikes.commentId, commentIds),
+              eq(commentLikes.userId, currentUser.id)
+            )
+          )
+      : Promise.resolve([] as { commentId: number }[]),
     currentUser
-      ? supabase
-          .from('comment_bookmarks')
-          .select('comment_id')
-          .in('comment_id', commentIds)
-          .eq('user_id', currentUser.id)
-      : Promise.resolve({ data: [] as { comment_id: number }[] }),
+      ? db
+          .select({ commentId: commentBookmarks.commentId })
+          .from(commentBookmarks)
+          .where(
+            and(
+              inArray(commentBookmarks.commentId, commentIds),
+              eq(commentBookmarks.userId, currentUser.id)
+            )
+          )
+      : Promise.resolve([] as { commentId: number }[]),
   ]);
 
   const likeCounts = new Map<number, number>();
-  for (const r of (likeRes.data || []) as { comment_id: number }[]) {
-    const cid = Number(r.comment_id);
+  for (const r of likeRows) {
+    const cid = Number(r.commentId);
     likeCounts.set(cid, (likeCounts.get(cid) ?? 0) + 1);
   }
 
-  const likedIds = new Set<number>(
-    ((likedRes.data || []) as { comment_id: number }[]).map((r) =>
-      Number(r.comment_id)
-    )
-  );
+  const likedIds = new Set<number>(likedRows.map((r) => Number(r.commentId)));
   const bookmarkedIds = new Set<number>(
-    ((bookmarkedRes.data || []) as { comment_id: number }[]).map((r) =>
-      Number(r.comment_id)
-    )
+    bookmarkedRows.map((r) => Number(r.commentId))
   );
 
   const repliesByParentId = new Map<number, CommentRow[]>();
@@ -313,11 +344,16 @@ export async function toCommentTree(
     }
   }
 
-  const rawAvatars = allComments.map((c) => unwrapAuthor(c.users).profile_picture_url);
+  const rawAvatars = allComments.map(
+    (c) => unwrapAuthor(c.users).profile_picture_url
+  );
   const signedAvatars = await resolveSignedUrls(rawAvatars);
   const signedAvatarByCommentId = new Map<number, string | null>();
   allComments.forEach((c, idx) => {
-    signedAvatarByCommentId.set(Number(c.id), signedAvatars[idx] ?? unwrapAuthor(c.users).profile_picture_url);
+    signedAvatarByCommentId.set(
+      Number(c.id),
+      signedAvatars[idx] ?? unwrapAuthor(c.users).profile_picture_url
+    );
   });
 
   const mapOne = (c: CommentRow, replies: CommentDto[]): CommentDto => {
@@ -340,7 +376,8 @@ export async function toCommentTree(
       authorId,
       authorUsername: author.username,
       authorName: author.full_name,
-      authorAvatarUrl: signedAvatarByCommentId.get(id) ?? author.profile_picture_url,
+      authorAvatarUrl:
+        signedAvatarByCommentId.get(id) ?? author.profile_picture_url,
       replyToName: c.reply_to_name,
       parentCommentId:
         c.parent_comment_id !== null ? Number(c.parent_comment_id) : null,

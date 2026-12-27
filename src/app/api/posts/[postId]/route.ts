@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/db';
 import { logAdminAction } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
@@ -11,7 +13,6 @@ import {
   extractMediaJsonRefs,
   resolveSignedUrls,
 } from '@/lib/storage';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 interface DeletePostCascadeResult {
   deleted?: boolean;
@@ -54,16 +55,12 @@ export async function DELETE(
     const post = await resolvePost(postId);
     assertCanModerateContent(currentUser, Number(post.author_id));
 
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase.rpc('delete_post_cascade', {
-      p_post_id: post.id,
-    });
+    const rows = await db.execute(
+      sql`SELECT delete_post_cascade(${post.id}) AS result`
+    );
+    const first = rows[0] as { result?: DeletePostCascadeResult } | undefined;
+    const result = first?.result || {};
 
-    if (error) {
-      throw new ApiError(500, 'UNKNOWN');
-    }
-
-    const result = (data || {}) as DeletePostCascadeResult;
     if (!result.deleted) {
       throw new ApiError(404, 'NOT_FOUND');
     }

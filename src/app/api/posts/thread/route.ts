@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { db, posts } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { toPostDtos } from '@/lib/postMapper';
 import type { PostRow } from '@/lib/postMapper';
-import { POST_SELECT } from '@/lib/postService';
-import { getSupabaseAdmin } from '@/lib/supabase';
 import {
   generatePublicId,
   MAX_THREAD_SEGMENTS,
@@ -80,7 +79,6 @@ export async function POST(req: NextRequest) {
       validatePostInput(seg.title, seg.content, category);
     }
 
-    const supabase = getSupabaseAdmin();
     const threadId = generatePublicId();
     const safeIssuedBy =
       body.issuedBy && body.issuedBy.trim() ? body.issuedBy.trim() : null;
@@ -90,35 +88,62 @@ export async function POST(req: NextRequest) {
 
     for (let i = 0; i < body.segments.length; i++) {
       const seg = body.segments[i];
-      const segTitle = '';
-      const { data, error } = await supabase
-        .from('posts')
-        .insert({
-          public_id: generatePublicId(),
-          author_id: currentUser.id,
-          title: segTitle,
+      const currentParentId: number | null = prevId;
+      const inserted: (typeof posts.$inferSelect)[] = await db
+        .insert(posts)
+        .values({
+          publicId: generatePublicId(),
+          authorId: currentUser.id,
+          title: '',
           content: normalizeContentForStorage(seg.content),
           category,
           visibility,
           department: targetDepartment,
-          target_course_id: targetCourseId,
-          issued_by: i === 0 ? safeIssuedBy : null,
-          announcement_tag: null,
-          lost_found_status: null,
+          targetCourseId,
+          issuedBy: i === 0 ? safeIssuedBy : null,
+          announcementTag: null,
+          lostFoundStatus: null,
           anonymous: false,
-          thread_id: threadId,
-          parent_post_id: prevId,
-          thread_position: i,
+          threadId,
+          parentPostId: currentParentId,
+          threadPosition: i,
         })
-        .select(POST_SELECT)
-        .single();
+        .returning();
 
-      if (error || !data) {
+      const row = inserted[0];
+      if (!row) {
         throw new ApiError(500, 'UNKNOWN');
       }
-      const row = data as unknown as PostRow;
       prevId = Number(row.id);
-      savedRows.push(row);
+      savedRows.push({
+        id: Number(row.id),
+        public_id: row.publicId,
+        author_id: Number(row.authorId),
+        title: row.title,
+        content: row.content,
+        category: row.category,
+        visibility: row.visibility,
+        department: row.department,
+        target_course_id:
+          row.targetCourseId !== null ? Number(row.targetCourseId) : null,
+        issued_by: row.issuedBy,
+        announcement_tag: row.announcementTag,
+        lost_found_status: row.lostFoundStatus,
+        anonymous: Boolean(row.anonymous),
+        image_url: row.imageUrl,
+        thread_id: row.threadId,
+        parent_post_id:
+          row.parentPostId !== null ? Number(row.parentPostId) : null,
+        thread_position:
+          row.threadPosition !== null ? Number(row.threadPosition) : null,
+        is_restricted: Boolean(row.isRestricted),
+        created_at: row.createdAt.toISOString(),
+        users: {
+          username: currentUser.username,
+          full_name: currentUser.full_name,
+          profile_picture_url: currentUser.profile_picture_url,
+        },
+      });
     }
 
     return NextResponse.json(await toPostDtos(savedRows, currentUser), {

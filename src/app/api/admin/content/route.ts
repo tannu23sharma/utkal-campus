@@ -1,18 +1,9 @@
+import { desc, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { academicResources, comments, db, posts, users } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
 import { assertStaff } from '@/lib/rbac';
-import { getSupabaseAdmin } from '@/lib/supabase';
-
-interface AuthorRel {
-  full_name?: string | null;
-  username?: string | null;
-}
-
-function unwrapAuthor(rel: AuthorRel | AuthorRel[] | null | undefined): AuthorRel {
-  if (!rel) return {};
-  return Array.isArray(rel) ? rel[0] || {} : rel;
-}
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,39 +13,36 @@ export async function GET(req: NextRequest) {
     const sp = req.nextUrl.searchParams;
     const type = (sp.get('type') || 'posts').toLowerCase();
     const q = (sp.get('q') || '').trim().toLowerCase();
-    const supabase = getSupabaseAdmin();
 
     if (type === 'resources') {
-      const { data } = await supabase
-        .from('academic_resources')
-        .select(
-          'id, public_id, title, subject_name, is_restricted, created_at, users:uploaded_by_id ( full_name, username )'
-        )
-        .order('created_at', { ascending: false })
-        .limit(80);
-      const items = ((data || []) as unknown as {
-        id: number;
-        public_id: string | null;
-        title: string;
-        subject_name: string;
-        is_restricted: boolean;
-        created_at: string;
-        users: AuthorRel | AuthorRel[] | null;
-      }[])
-        .map((r) => {
-          const author = unwrapAuthor(r.users);
-          return {
-            id: Number(r.id),
-            publicId: r.public_id,
-            targetType: 'resource' as const,
-            title: r.title,
-            preview: r.subject_name,
-            authorName: author.full_name || 'Student',
-            authorUsername: author.username || null,
-            isRestricted: Boolean(r.is_restricted),
-            createdAt: r.created_at,
-          };
+      const data = await db
+        .select({
+          id: academicResources.id,
+          publicId: academicResources.publicId,
+          title: academicResources.title,
+          subjectName: academicResources.subjectName,
+          isRestricted: academicResources.isRestricted,
+          createdAt: academicResources.createdAt,
+          authorName: users.fullName,
+          authorUsername: users.username,
         })
+        .from(academicResources)
+        .leftJoin(users, eq(academicResources.uploadedById, users.id))
+        .orderBy(desc(academicResources.createdAt))
+        .limit(80);
+
+      const items = data
+        .map((r) => ({
+          id: Number(r.id),
+          publicId: r.publicId,
+          targetType: 'resource' as const,
+          title: r.title,
+          preview: r.subjectName,
+          authorName: r.authorName || 'Student',
+          authorUsername: r.authorUsername || null,
+          isRestricted: Boolean(r.isRestricted),
+          createdAt: r.createdAt.toISOString(),
+        }))
         .filter(
           (item) =>
             !q ||
@@ -66,35 +54,33 @@ export async function GET(req: NextRequest) {
     }
 
     if (type === 'comments') {
-      const { data } = await supabase
-        .from('comments')
-        .select(
-          'id, post_id, content, is_restricted, created_at, users:author_id ( full_name, username )'
-        )
-        .order('created_at', { ascending: false })
-        .limit(80);
-      const items = ((data || []) as unknown as {
-        id: number;
-        post_id: number;
-        content: string;
-        is_restricted: boolean;
-        created_at: string;
-        users: AuthorRel | AuthorRel[] | null;
-      }[])
-        .map((c) => {
-          const author = unwrapAuthor(c.users);
-          return {
-            id: Number(c.id),
-            postId: Number(c.post_id),
-            targetType: 'comment' as const,
-            title: null,
-            preview: c.content,
-            authorName: author.full_name || 'Student',
-            authorUsername: author.username || null,
-            isRestricted: Boolean(c.is_restricted),
-            createdAt: c.created_at,
-          };
+      const data = await db
+        .select({
+          id: comments.id,
+          postId: comments.postId,
+          content: comments.content,
+          isRestricted: comments.isRestricted,
+          createdAt: comments.createdAt,
+          authorName: users.fullName,
+          authorUsername: users.username,
         })
+        .from(comments)
+        .leftJoin(users, eq(comments.authorId, users.id))
+        .orderBy(desc(comments.createdAt))
+        .limit(80);
+
+      const items = data
+        .map((c) => ({
+          id: Number(c.id),
+          postId: Number(c.postId),
+          targetType: 'comment' as const,
+          title: null,
+          preview: c.content,
+          authorName: c.authorName || 'Student',
+          authorUsername: c.authorUsername || null,
+          isRestricted: Boolean(c.isRestricted),
+          createdAt: c.createdAt.toISOString(),
+        }))
         .filter(
           (item) =>
             !q ||
@@ -111,43 +97,40 @@ export async function GET(req: NextRequest) {
           ? 'LOST_AND_FOUND'
           : 'QUESTION';
 
-    const { data } = await supabase
-      .from('posts')
-      .select(
-        'id, public_id, title, content, category, is_restricted, created_at, users:author_id ( full_name, username )'
-      )
-      .eq('category', category)
-      .order('created_at', { ascending: false })
+    const data = await db
+      .select({
+        id: posts.id,
+        publicId: posts.publicId,
+        title: posts.title,
+        content: posts.content,
+        category: posts.category,
+        isRestricted: posts.isRestricted,
+        createdAt: posts.createdAt,
+        authorName: users.fullName,
+        authorUsername: users.username,
+      })
+      .from(posts)
+      .leftJoin(users, eq(posts.authorId, users.id))
+      .where(eq(posts.category, category))
+      .orderBy(desc(posts.createdAt))
       .limit(80);
 
-    const items = ((data || []) as unknown as {
-      id: number;
-      public_id: string | null;
-      title: string;
-      content: string;
-      category: string;
-      is_restricted: boolean;
-      created_at: string;
-      users: AuthorRel | AuthorRel[] | null;
-    }[])
-      .map((p) => {
-        const author = unwrapAuthor(p.users);
-        return {
-          id: Number(p.id),
-          publicId: p.public_id,
-          category: p.category,
-          targetType: 'post' as const,
-          title:
-            p.category === 'ANNOUNCEMENT' || p.category === 'LOST_AND_FOUND'
-              ? p.title || null
-              : null,
-          preview: p.content,
-          authorName: author.full_name || 'Student',
-          authorUsername: author.username || null,
-          isRestricted: Boolean(p.is_restricted),
-          createdAt: p.created_at,
-        };
-      })
+    const items = data
+      .map((p) => ({
+        id: Number(p.id),
+        publicId: p.publicId,
+        category: p.category,
+        targetType: 'post' as const,
+        title:
+          p.category === 'ANNOUNCEMENT' || p.category === 'LOST_AND_FOUND'
+            ? p.title || null
+            : null,
+        preview: p.content,
+        authorName: p.authorName || 'Student',
+        authorUsername: p.authorUsername || null,
+        isRestricted: Boolean(p.isRestricted),
+        createdAt: p.createdAt.toISOString(),
+      }))
       .filter(
         (item) =>
           !q ||

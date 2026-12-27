@@ -1,19 +1,28 @@
+import { desc, eq, inArray } from 'drizzle-orm';
+import {
+  academicResources,
+  comments,
+  courses,
+  db,
+  posts,
+  users,
+} from '@/db';
 import { findUserById, generateUniqueUsername } from './auth';
 import type { DbUser } from './auth';
 import { ApiError } from './errors';
 import { toPostDtos } from './postMapper';
-import type { PostRow } from './postMapper';
-import { POST_SELECT } from './postService';
-import { RESOURCE_SELECT, toResourceResponse } from './resourceService';
-import type { ResourceRow } from './resourceService';
+import { mapDrizzlePostRow, postSelectColumns } from './postService';
+import {
+  mapDrizzleResourceRow,
+  resourceSelectColumns,
+  toResourceResponse,
+} from './resourceService';
 import { resolveSignedUrl, resolveSignedUrls } from './storage';
-import { getSupabaseAdmin } from './supabase';
 
 export async function ensureUsername(user: DbUser): Promise<DbUser> {
   if (user.username && user.username.trim()) return user;
   const username = await generateUniqueUsername(user.full_name);
-  const supabase = getSupabaseAdmin();
-  await supabase.from('users').update({ username }).eq('id', user.id);
+  await db.update(users).set({ username }).where(eq(users.id, user.id));
   return { ...user, username };
 }
 
@@ -22,34 +31,38 @@ export async function buildProfileResponse(
   viewer: DbUser | null
 ) {
   const isSelf = viewer !== null && Number(target.id) === Number(viewer.id);
-  const supabase = getSupabaseAdmin();
 
-  const [postsRes, resourcesRes] = await Promise.all([
-    supabase
-      .from('posts')
-      .select(POST_SELECT)
-      .eq('author_id', target.id)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('academic_resources')
-      .select(RESOURCE_SELECT)
-      .eq('uploaded_by_id', target.id)
-      .order('created_at', { ascending: false }),
+  const [postRows, resourceRows] = await Promise.all([
+    db
+      .select(postSelectColumns)
+      .from(posts)
+      .leftJoin(users, eq(posts.authorId, users.id))
+      .where(eq(posts.authorId, target.id))
+      .orderBy(desc(posts.createdAt)),
+    db
+      .select(resourceSelectColumns)
+      .from(academicResources)
+      .leftJoin(courses, eq(academicResources.courseId, courses.id))
+      .leftJoin(users, eq(academicResources.uploadedById, users.id))
+      .where(eq(academicResources.uploadedById, target.id))
+      .orderBy(desc(academicResources.createdAt)),
   ]);
 
-  const rawPosts = (postsRes.data || []) as unknown as PostRow[];
-  const visiblePosts = rawPosts.filter((p) => {
-    if (isSelf) return true;
-    return !p.anonymous;
-  });
+  const rawPosts = postRows.map(mapDrizzlePostRow);
+  const visiblePosts = rawPosts.filter((p) => (isSelf ? true : !p.anonymous));
+  const rawResources = resourceRows.map(mapDrizzleResourceRow);
 
-  const rawResources = (resourcesRes.data || []) as unknown as ResourceRow[];
-  const [mappedPosts, myResources, signedAvatar, signedBanner] = await Promise.all([
-    toPostDtos(visiblePosts, viewer),
-    Promise.all(rawResources.map((r) => toResourceResponse(r, viewer))),
-    target.profile_picture_url ? resolveSignedUrl(target.profile_picture_url) : Promise.resolve(null),
-    target.banner_image_url ? resolveSignedUrl(target.banner_image_url) : Promise.resolve(null),
-  ]);
+  const [mappedPosts, myResources, signedAvatar, signedBanner] =
+    await Promise.all([
+      toPostDtos(visiblePosts, viewer),
+      Promise.all(rawResources.map((r) => toResourceResponse(r, viewer))),
+      target.profile_picture_url
+        ? resolveSignedUrl(target.profile_picture_url)
+        : Promise.resolve(null),
+      target.banner_image_url
+        ? resolveSignedUrl(target.banner_image_url)
+        : Promise.resolve(null),
+    ]);
 
   const flatRefs: string[] = [];
   const spans: { start: number; count: number }[] = [];
@@ -119,7 +132,9 @@ export async function updateMyProfile(
     );
   }
 
-  let nextNameChangedAt = user.name_changed_at;
+  let nextNameChangedAt = user.name_changed_at
+    ? new Date(user.name_changed_at)
+    : null;
   if (nextName !== user.full_name) {
     if (user.name_changed_at) {
       const cooldownEnd =
@@ -132,22 +147,20 @@ export async function updateMyProfile(
         );
       }
     }
-    nextNameChangedAt = new Date().toISOString();
+    nextNameChangedAt = new Date();
   }
 
-  const supabase = getSupabaseAdmin();
   let courseId: number | null = null;
   let departmentId: number | null = null;
   let profileCompleted = user.profile_completed;
 
   if (body?.courseId !== undefined && body?.courseId !== null) {
-    const { data: validCourse } = await supabase
-      .from('courses')
-      .select('id, department_id')
-      .eq('id', body.courseId)
-      .eq('is_active', true)
-      .limit(1)
-      .maybeSingle();
+    const courseRows = await db
+      .select({ id: courses.id, departmentId: courses.departmentId })
+      .from(courses)
+      .where(eq(courses.id, body.courseId))
+      .limit(1);
+    const validCourse = courseRows[0];
 
     if (!validCourse) {
       throw new ApiError(
@@ -157,23 +170,26 @@ export async function updateMyProfile(
       );
     }
     courseId = Number(validCourse.id);
-    departmentId = Number(validCourse.department_id);
+    departmentId =
+      validCourse.departmentId !== null
+        ? Number(validCourse.departmentId)
+        : null;
     profileCompleted = true;
   }
 
-  await supabase
-    .from('users')
-    .update({
-      full_name: nextName,
+  await db
+    .update(users)
+    .set({
+      fullName: nextName,
       bio: nextBioRaw || null,
-      course_id: courseId,
-      department_id: departmentId,
-      starting_year: body?.startingYear ?? null,
-      passing_out_year: body?.passingOutYear ?? null,
-      name_changed_at: nextNameChangedAt,
-      profile_completed: profileCompleted,
+      courseId,
+      departmentId,
+      startingYear: body?.startingYear ?? null,
+      passingOutYear: body?.passingOutYear ?? null,
+      nameChangedAt: nextNameChangedAt,
+      profileCompleted,
     })
-    .eq('id', user.id);
+    .where(eq(users.id, user.id));
 
   const refreshed = await ensureUsername((await findUserById(user.id)) || user);
   return buildProfileResponse(refreshed, refreshed);
@@ -195,77 +211,98 @@ export async function updateMyMedia(
     bannerImageUrl = v && v.trim() ? v.trim() : null;
   }
 
-  const supabase = getSupabaseAdmin();
-  await supabase
-    .from('users')
-    .update({
-      profile_picture_url: profilePictureUrl,
-      banner_image_url: bannerImageUrl,
-    })
-    .eq('id', user.id);
+  await db
+    .update(users)
+    .set({ profilePictureUrl, bannerImageUrl })
+    .where(eq(users.id, user.id));
 
   const refreshed = await ensureUsername((await findUserById(user.id)) || user);
   return buildProfileResponse(refreshed, refreshed);
 }
 
-interface RawActivityRow {
-  id: number;
-  content: string;
-  reply_to_name: string | null;
-  created_at: string;
-  post_id: number;
-  parent_comment_id: number | null;
-  users?: { id: number; full_name: string } | { id: number; full_name: string }[] | null;
-  posts?: {
-    id: number;
-    title: string;
-    content: string;
-    category: string;
-    created_at: string;
-    author_id: number;
-    users?: { id: number; full_name: string } | { id: number; full_name: string }[] | null;
-  } | null;
-  parent?: {
-    id: number;
-    content: string;
-    created_at: string;
-    author_id: number;
-    users?: { id: number; full_name: string } | { id: number; full_name: string }[] | null;
-  } | null;
-}
-
-function unwrapSingle<T>(val: T | T[] | null | undefined): T | null {
-  if (!val) return null;
-  return Array.isArray(val) ? val[0] ?? null : val;
-}
-
 export async function getMyActivity(user: DbUser) {
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from('comments')
-    .select(
-      `id, content, reply_to_name, created_at, post_id, parent_comment_id,
-       users:author_id ( id, full_name ),
-       posts:post_id ( id, title, content, category, created_at, author_id, users:author_id ( id, full_name ) ),
-       parent:parent_comment_id ( id, content, created_at, author_id, users:author_id ( id, full_name ) )`
-    )
-    .eq('author_id', user.id)
-    .order('created_at', { ascending: false });
+  const rows = await db
+    .select({
+      id: comments.id,
+      content: comments.content,
+      replyToName: comments.replyToName,
+      createdAt: comments.createdAt,
+      postId: comments.postId,
+      parentCommentId: comments.parentCommentId,
+      authorId: users.id,
+      authorName: users.fullName,
+    })
+    .from(comments)
+    .leftJoin(users, eq(comments.authorId, users.id))
+    .where(eq(comments.authorId, user.id))
+    .orderBy(desc(comments.createdAt));
 
-  return ((data || []) as unknown as RawActivityRow[]).map((r) => {
-    const author = unwrapSingle(r.users);
-    const p = unwrapSingle(r.posts);
-    const pc = unwrapSingle(r.parent);
+  if (rows.length === 0) return [];
+
+  const postIds = Array.from(new Set(rows.map((r) => Number(r.postId))));
+  const parentIds = Array.from(
+    new Set(
+      rows
+        .map((r) => r.parentCommentId)
+        .filter((pid): pid is number => pid !== null)
+    )
+  );
+
+  const [postRows, parentRows] = await Promise.all([
+    db
+      .select({
+        id: posts.id,
+        title: posts.title,
+        content: posts.content,
+        category: posts.category,
+        createdAt: posts.createdAt,
+        authorId: posts.authorId,
+        authorName: users.fullName,
+      })
+      .from(posts)
+      .leftJoin(users, eq(posts.authorId, users.id))
+      .where(inArray(posts.id, postIds)),
+    parentIds.length > 0
+      ? db
+          .select({
+            id: comments.id,
+            content: comments.content,
+            createdAt: comments.createdAt,
+            authorId: comments.authorId,
+            authorName: users.fullName,
+          })
+          .from(comments)
+          .leftJoin(users, eq(comments.authorId, users.id))
+          .where(inArray(comments.id, parentIds))
+      : Promise.resolve(
+          [] as {
+            id: number;
+            content: string;
+            createdAt: Date;
+            authorId: number;
+            authorName: string | null;
+          }[]
+        ),
+  ]);
+
+  const postMap = new Map(postRows.map((p) => [Number(p.id), p]));
+  const parentMap = new Map(parentRows.map((p) => [Number(p.id), p]));
+
+  return rows.map((r) => {
+    const p = postMap.get(Number(r.postId));
+    const pc =
+      r.parentCommentId !== null
+        ? parentMap.get(Number(r.parentCommentId))
+        : undefined;
     const item: Record<string, unknown> = {
       id: Number(r.id),
       content: r.content,
-      replyToName: r.reply_to_name,
-      createdAt: r.created_at,
-      authorId: Number(author?.id ?? user.id),
-      authorName: author?.full_name ?? user.full_name,
+      replyToName: r.replyToName,
+      createdAt: r.createdAt.toISOString(),
+      authorId: Number(r.authorId ?? user.id),
+      authorName: r.authorName ?? user.full_name,
     };
     if (p) {
-      const pu = unwrapSingle(p.users);
       item.post = {
         id: Number(p.id),
         title:
@@ -273,19 +310,18 @@ export async function getMyActivity(user: DbUser) {
             ? p.title
             : '',
         content: p.content,
-        createdAt: p.created_at,
-        authorId: Number(pu?.id ?? p.author_id),
-        authorName: pu?.full_name ?? 'Utkal Student',
+        createdAt: p.createdAt.toISOString(),
+        authorId: Number(p.authorId),
+        authorName: p.authorName ?? 'Utkal Student',
       };
     }
     if (pc) {
-      const pcu = unwrapSingle(pc.users);
       item.parentComment = {
         id: Number(pc.id),
         content: pc.content,
-        createdAt: pc.created_at,
-        authorId: Number(pcu?.id ?? pc.author_id),
-        authorName: pcu?.full_name ?? 'Utkal Student',
+        createdAt: pc.createdAt.toISOString(),
+        authorId: Number(pc.authorId),
+        authorName: pc.authorName ?? 'Utkal Student',
       };
     }
     return item;

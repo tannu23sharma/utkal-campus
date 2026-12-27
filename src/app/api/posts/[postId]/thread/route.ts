@@ -1,12 +1,16 @@
+import { asc, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { db, posts, users } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
 import { toPostDtos } from '@/lib/postMapper';
-import type { PostRow } from '@/lib/postMapper';
-import { POST_SELECT, resolvePost } from '@/lib/postService';
+import {
+  mapDrizzlePostRow,
+  postSelectColumns,
+  resolvePost,
+} from '@/lib/postService';
 import { assertCanViewPost } from '@/lib/rbac';
 import { resolveSignedUrls } from '@/lib/storage';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function GET(
   req: NextRequest,
@@ -21,14 +25,14 @@ export async function GET(
     const rows =
       !post.thread_id || !post.thread_id.trim()
         ? [post]
-        : (((
-            await getSupabaseAdmin()
-              .from('posts')
-              .select(POST_SELECT)
-              .eq('thread_id', post.thread_id)
-              .order('thread_position', { ascending: true })
-              .order('created_at', { ascending: true })
-          ).data || []) as unknown as PostRow[]);
+        : (
+            await db
+              .select(postSelectColumns)
+              .from(posts)
+              .leftJoin(users, eq(posts.authorId, users.id))
+              .where(eq(posts.threadId, post.thread_id))
+              .orderBy(asc(posts.threadPosition), asc(posts.createdAt))
+          ).map(mapDrizzlePostRow);
 
     const dtos = await toPostDtos(rows, currentUser);
     const flatRefs: string[] = [];

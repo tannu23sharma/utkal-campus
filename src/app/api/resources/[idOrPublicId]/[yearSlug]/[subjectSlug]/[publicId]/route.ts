@@ -1,9 +1,13 @@
+import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { academicResources, courses, db, users } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
-import { RESOURCE_SELECT, toResourceResponse } from '@/lib/resourceService';
-import type { ResourceRow } from '@/lib/resourceService';
-import { getSupabaseAdmin } from '@/lib/supabase';
+import {
+  mapDrizzleResourceRow,
+  resourceSelectColumns,
+  toResourceResponse,
+} from '@/lib/resourceService';
 import { normalizeSlugParam } from '@/lib/validation';
 
 export async function GET(
@@ -25,22 +29,34 @@ export async function GET(
       subjectSlug,
       publicId,
     } = await context.params;
-    const supabase = getSupabaseAdmin();
-    const { data } = await supabase
-      .from('academic_resources')
-      .select(RESOURCE_SELECT)
-      .eq('course_short_slug', normalizeSlugParam(courseSlug))
-      .eq('year_slug', normalizeSlugParam(yearSlug))
-      .eq('subject_slug', normalizeSlugParam(subjectSlug))
-      .eq('public_id', publicId)
-      .limit(1)
-      .maybeSingle();
 
-    if (!data) {
+    const cSlug = normalizeSlugParam(courseSlug);
+    const ySlug = normalizeSlugParam(yearSlug);
+    const sSlug = normalizeSlugParam(subjectSlug);
+    if (!cSlug || !ySlug || !sSlug) {
+      throw new ApiError(404, 'NOT_FOUND');
+    }
+
+    const rows = await db
+      .select(resourceSelectColumns)
+      .from(academicResources)
+      .leftJoin(courses, eq(academicResources.courseId, courses.id))
+      .leftJoin(users, eq(academicResources.uploadedById, users.id))
+      .where(
+        and(
+          eq(academicResources.courseShortSlug, cSlug),
+          eq(academicResources.yearSlug, ySlug),
+          eq(academicResources.subjectSlug, sSlug),
+          eq(academicResources.publicId, publicId)
+        )
+      )
+      .limit(1);
+
+    if (!rows[0]) {
       throw new ApiError(404, 'NOT_FOUND');
     }
     return NextResponse.json(
-      await toResourceResponse(data as unknown as ResourceRow, currentUser)
+      await toResourceResponse(mapDrizzleResourceRow(rows[0]), currentUser)
     );
   } catch (err) {
     return handleApiError(err);

@@ -1,10 +1,11 @@
+import { eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { academicResources, comments, db, posts } from '@/db';
 import { logAdminAction } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { notifyModeration } from '@/lib/notifications';
 import { assertStaff } from '@/lib/rbac';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function PATCH(req: NextRequest) {
   try {
@@ -31,21 +32,23 @@ export async function PATCH(req: NextRequest) {
       throw new ApiError(400, 'VALIDATION_FAILED');
     }
 
-    const supabase = getSupabaseAdmin();
-
     if (targetType === 'post') {
-      const { data: post } = await supabase
-        .from('posts')
-        .select('id, author_id, category')
-        .eq('id', id)
-        .limit(1)
-        .maybeSingle();
+      const postRows = await db
+        .select({
+          id: posts.id,
+          authorId: posts.authorId,
+          category: posts.category,
+        })
+        .from(posts)
+        .where(eq(posts.id, id))
+        .limit(1);
+      const post = postRows[0];
       if (!post) throw new ApiError(404, 'NOT_FOUND');
 
-      await supabase
-        .from('posts')
-        .update({ is_restricted: restricted })
-        .eq('id', id);
+      await db
+        .update(posts)
+        .set({ isRestricted: restricted })
+        .where(eq(posts.id, id));
 
       await logAdminAction({
         actor: user,
@@ -55,7 +58,7 @@ export async function PATCH(req: NextRequest) {
         targetLabel: post.category,
       });
 
-      if (Number(post.author_id) !== Number(user.id)) {
+      if (Number(post.authorId) !== Number(user.id)) {
         const label =
           post.category === 'ANNOUNCEMENT'
             ? 'announcement'
@@ -63,7 +66,7 @@ export async function PATCH(req: NextRequest) {
               ? 'item'
               : 'post';
         await notifyModeration({
-          recipientId: Number(post.author_id),
+          recipientId: Number(post.authorId),
           message: restricted
             ? `Your ${label} has been hidden.`
             : `Your ${label} is visible again.`,
@@ -74,48 +77,55 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (targetType === 'comment') {
-      const { data: comment } = await supabase
-        .from('comments')
-        .select('id, post_id, author_id')
-        .eq('id', id)
-        .limit(1)
-        .maybeSingle();
+      const commentRows = await db
+        .select({
+          id: comments.id,
+          postId: comments.postId,
+          authorId: comments.authorId,
+        })
+        .from(comments)
+        .where(eq(comments.id, id))
+        .limit(1);
+      const comment = commentRows[0];
       if (!comment) throw new ApiError(404, 'NOT_FOUND');
 
-      await supabase
-        .from('comments')
-        .update({ is_restricted: restricted })
-        .eq('id', id);
+      await db
+        .update(comments)
+        .set({ isRestricted: restricted })
+        .where(eq(comments.id, id));
 
-      if (Number(comment.author_id) !== Number(user.id)) {
+      if (Number(comment.authorId) !== Number(user.id)) {
         await notifyModeration({
-          recipientId: Number(comment.author_id),
+          recipientId: Number(comment.authorId),
           message: restricted
             ? 'Your comment has been hidden.'
             : 'Your comment is visible again.',
-          postId: Number(comment.post_id),
+          postId: Number(comment.postId),
           commentId: restricted ? null : id,
         });
       }
       return NextResponse.json({ status: 'ok', restricted });
     }
 
-    const { data: resource } = await supabase
-      .from('academic_resources')
-      .select('id, uploaded_by_id')
-      .eq('id', id)
-      .limit(1)
-      .maybeSingle();
+    const resourceRows = await db
+      .select({
+        id: academicResources.id,
+        uploadedById: academicResources.uploadedById,
+      })
+      .from(academicResources)
+      .where(eq(academicResources.id, id))
+      .limit(1);
+    const resource = resourceRows[0];
     if (!resource) throw new ApiError(404, 'NOT_FOUND');
 
-    await supabase
-      .from('academic_resources')
-      .update({ is_restricted: restricted })
-      .eq('id', id);
+    await db
+      .update(academicResources)
+      .set({ isRestricted: restricted })
+      .where(eq(academicResources.id, id));
 
-    if (Number(resource.uploaded_by_id) !== Number(user.id)) {
+    if (Number(resource.uploadedById) !== Number(user.id)) {
       await notifyModeration({
-        recipientId: Number(resource.uploaded_by_id),
+        recipientId: Number(resource.uploadedById),
         message: restricted
           ? 'Your resource has been hidden.'
           : 'Your resource is visible again.',

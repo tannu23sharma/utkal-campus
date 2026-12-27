@@ -1,7 +1,7 @@
 # Architecture
 
 ## Overview
-Utkal Campus is a unified **Next.js 16.5.3 App Router (TypeScript)** full-stack application backed by **Supabase PostgreSQL**, **Supabase Auth**, and **Private Supabase Storage** (`@supabase/supabase-js`).
+Utkal Campus is a unified **Next.js 16.5.3 App Router (TypeScript)** full-stack application using **Drizzle ORM** (`src/db/`) against **Supabase PostgreSQL**, with **Supabase Auth** (OAuth-only: Google, GitHub, Microsoft/Azure) and **Private Supabase Storage**.
 
 ## Folder Structure
 - `src/app/` — App Router pages (`posts`, `announcements`, `lost-found`, `resources`, `[username]` for `/@:username`) and Route Handlers (`src/app/api/**`)

@@ -1,7 +1,8 @@
+import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { db, notifications } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function PATCH(
   req: NextRequest,
@@ -15,12 +16,15 @@ export async function PATCH(
       throw new ApiError(404, 'NOT_FOUND');
     }
 
-    const supabase = getSupabaseAdmin();
-    await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('id', notifId)
-      .eq('recipient_id', user.id);
+    await db
+      .update(notifications)
+      .set({ isRead: true })
+      .where(
+        and(
+          eq(notifications.id, notifId),
+          eq(notifications.recipientId, user.id)
+        )
+      );
 
     return NextResponse.json({ status: 'ok' });
   } catch (err) {

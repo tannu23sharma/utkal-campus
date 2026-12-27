@@ -1,11 +1,13 @@
+import { and, desc, eq, gte, ilike, inArray, or } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { db, postImages, posts, users } from '@/db';
 import { assertCanCreateContent } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { notifyMentions } from '@/lib/notifications';
 import { toPostDtos } from '@/lib/postMapper';
-import type { PostRow } from '@/lib/postMapper';
-import { POST_SELECT } from '@/lib/postService';
+import { mapDrizzlePostRow, postSelectColumns } from '@/lib/postService';
 import {
   deleteStorageRef,
   MEDIA_BUCKET,
@@ -13,7 +15,6 @@ import {
   toStorageRef,
   uploadObject,
 } from '@/lib/storage';
-import { getSupabaseAdmin } from '@/lib/supabase';
 import {
   generatePublicId,
   normalizeContentForStorage,
@@ -30,7 +31,11 @@ const VALID_CATEGORIES = new Set<PostCategory>([
   'QUESTION',
   'LOST_AND_FOUND',
 ]);
-const VALID_VISIBILITIES = new Set<string>(['GLOBAL', 'UNIVERSITY', 'DEPARTMENT']);
+const VALID_VISIBILITIES = new Set<string>([
+  'GLOBAL',
+  'UNIVERSITY',
+  'DEPARTMENT',
+]);
 const MAX_POST_IMAGES = 6;
 const MAX_POST_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -54,9 +59,7 @@ export async function GET(req: NextRequest) {
     const currentUser = await getCurrentUser(req);
     const sp = req.nextUrl.searchParams;
     const visibilityRaw = sp.get('visibility');
-    const visibility = visibilityRaw
-      ? visibilityRaw.toUpperCase()
-      : null;
+    const visibility = visibilityRaw ? visibilityRaw.toUpperCase() : null;
     if (visibility && !VALID_VISIBILITIES.has(visibility)) {
       throw new ApiError(400, 'VALIDATION_FAILED');
     }
@@ -77,76 +80,72 @@ export async function GET(req: NextRequest) {
 
     const search = sp.get('search')?.trim() || null;
     const timeframe = (sp.get('timeframe') || 'ALL').toUpperCase();
-    let since: string | null = null;
+    let since: Date | null = null;
     if (timeframe === 'WEEK') {
-      since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     } else if (timeframe === 'MONTH') {
-      since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     }
 
-    const supabase = getSupabaseAdmin();
-    let builder = supabase
-      .from('posts')
-      .select(POST_SELECT);
+    const conditions: SQL[] = [];
     if (currentUser.role !== 'ADMIN' && currentUser.role !== 'MODERATOR') {
-      builder = builder.eq('is_restricted', false);
+      conditions.push(eq(posts.isRestricted, false));
     }
 
     if (visibility === 'GLOBAL' || visibility === 'UNIVERSITY') {
-      builder = builder.in('visibility', ['GLOBAL', 'UNIVERSITY']);
+      conditions.push(inArray(posts.visibility, ['GLOBAL', 'UNIVERSITY']));
     } else if (visibility === 'DEPARTMENT') {
+      conditions.push(eq(posts.visibility, 'DEPARTMENT'));
       if (currentUser.course_id) {
-        builder = builder
-          .eq('visibility', 'DEPARTMENT')
-          .or(
-            `target_course_id.eq.${Number(currentUser.course_id)},author_id.eq.${Number(currentUser.id)}`
-          );
+        const deptOr = or(
+          eq(posts.targetCourseId, Number(currentUser.course_id)),
+          eq(posts.authorId, Number(currentUser.id))
+        );
+        if (deptOr) conditions.push(deptOr);
       } else {
-        builder = builder
-          .eq('visibility', 'DEPARTMENT')
-          .eq('author_id', Number(currentUser.id));
+        conditions.push(eq(posts.authorId, Number(currentUser.id)));
       }
+    } else if (currentUser.course_id) {
+      const visOr = or(
+        inArray(posts.visibility, ['GLOBAL', 'UNIVERSITY']),
+        and(
+          eq(posts.visibility, 'DEPARTMENT'),
+          eq(posts.targetCourseId, Number(currentUser.course_id))
+        ),
+        eq(posts.authorId, Number(currentUser.id))
+      );
+      if (visOr) conditions.push(visOr);
     } else {
-      if (currentUser.course_id) {
-        builder = builder.or(
-          `visibility.in.(GLOBAL,UNIVERSITY),and(visibility.eq.DEPARTMENT,target_course_id.eq.${Number(currentUser.course_id)}),author_id.eq.${Number(currentUser.id)}`
-        );
-      } else {
-        builder = builder.or(
-          `visibility.in.(GLOBAL,UNIVERSITY),author_id.eq.${Number(currentUser.id)}`
-        );
-      }
+      const visOr = or(
+        inArray(posts.visibility, ['GLOBAL', 'UNIVERSITY']),
+        eq(posts.authorId, Number(currentUser.id))
+      );
+      if (visOr) conditions.push(visOr);
     }
-    if (category) {
-      builder = builder.eq('category', category);
-    }
-    if (tag) {
-      builder = builder.eq('announcement_tag', tag);
-    }
-    if (since) {
-      builder = builder.gte('created_at', since);
-    }
+
+    if (category) conditions.push(eq(posts.category, category));
+    if (tag) conditions.push(eq(posts.announcementTag, tag));
+    if (since) conditions.push(gte(posts.createdAt, since));
     if (search) {
       const safeSearch = search.replace(/[%_,()]/g, ' ').trim();
       if (safeSearch) {
-        builder = builder.or(
-          `title.ilike.%${safeSearch}%,content.ilike.%${safeSearch}%`
+        const sOr = or(
+          ilike(posts.title, `%${safeSearch}%`),
+          ilike(posts.content, `%${safeSearch}%`)
         );
+        if (sOr) conditions.push(sOr);
       }
     }
 
-    const { data, error } = await builder
-      .order('created_at', { ascending: false })
+    const rows = await db
+      .select(postSelectColumns)
+      .from(posts)
+      .leftJoin(users, eq(posts.authorId, users.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(posts.createdAt))
       .limit(30);
 
-    if (error) {
-      throw new ApiError(500, 'UNKNOWN');
-    }
-
-    const dtos = await toPostDtos(
-      (data || []) as unknown as PostRow[],
-      currentUser
-    );
+    const dtos = await toPostDtos(rows.map(mapDrizzlePostRow), currentUser);
     const flatRefs: string[] = [];
     const spans: { start: number; count: number }[] = [];
     for (const d of dtos) {
@@ -180,7 +179,9 @@ export async function POST(req: NextRequest) {
 
     const title = String(form.get('title') || '');
     const content = String(form.get('content') || '');
-    const category = String(form.get('category') || '').toUpperCase() as PostCategory;
+    const category = String(
+      form.get('category') || ''
+    ).toUpperCase() as PostCategory;
     const rawVisibility = form.get('visibility');
     const defaultVisibility: PostVisibility =
       category === 'QUESTION' ? 'GLOBAL' : 'DEPARTMENT';
@@ -276,7 +277,9 @@ export async function POST(req: NextRequest) {
         uploadedRefs.push(toStorageRef(MEDIA_BUCKET, objectKey));
       }
     } catch (uploadErr) {
-      await Promise.allSettled(uploadedRefs.map((ref) => deleteStorageRef(ref)));
+      await Promise.allSettled(
+        uploadedRefs.map((ref) => deleteStorageRef(ref))
+      );
       throw uploadErr;
     }
     const savedImageRef = uploadedRefs[0] ?? null;
@@ -295,44 +298,48 @@ export async function POST(req: NextRequest) {
           : 'GENERAL'
         : null;
 
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('posts')
-      .insert({
-        public_id: generatePublicId(),
-        author_id: currentUser.id,
+    const inserted = await db
+      .insert(posts)
+      .values({
+        publicId: generatePublicId(),
+        authorId: currentUser.id,
         title: storedTitle,
         content: normalizeContentForStorage(content),
         category,
         visibility,
         department: targetDepartment,
-        target_course_id: targetCourseId,
-        issued_by: issuedBy,
-        announcement_tag: effectiveTag,
-        lost_found_status: initialStatus,
+        targetCourseId,
+        issuedBy,
+        announcementTag: effectiveTag,
+        lostFoundStatus: initialStatus,
         anonymous: false,
-        image_url: savedImageRef,
+        imageUrl: savedImageRef,
       })
-      .select(POST_SELECT)
-      .single();
+      .returning();
 
-    if (error || !data) {
-      await Promise.allSettled(uploadedRefs.map((ref) => deleteStorageRef(ref)));
+    const row = inserted[0];
+    if (!row) {
+      await Promise.allSettled(
+        uploadedRefs.map((ref) => deleteStorageRef(ref))
+      );
       throw new ApiError(500, 'UNKNOWN');
     }
 
-    const postIdNum = Number((data as unknown as PostRow).id);
+    const postIdNum = Number(row.id);
     if (uploadedRefs.length > 0) {
-      const { error: imgErr } = await supabase.from('post_images').insert(
-        uploadedRefs.map((storageRef, idx) => ({
-          post_id: postIdNum,
-          storage_ref: storageRef,
-          sort_order: idx,
-        }))
-      );
-      if (imgErr) {
-        await supabase.from('posts').delete().eq('id', postIdNum);
-        await Promise.allSettled(uploadedRefs.map((ref) => deleteStorageRef(ref)));
+      try {
+        await db.insert(postImages).values(
+          uploadedRefs.map((storageRef, idx) => ({
+            postId: postIdNum,
+            storageRef,
+            sortOrder: idx,
+          }))
+        );
+      } catch {
+        await db.delete(posts).where(eq(posts.id, postIdNum));
+        await Promise.allSettled(
+          uploadedRefs.map((ref) => deleteStorageRef(ref))
+        );
         throw new ApiError(500, 'UNKNOWN');
       }
     }
@@ -345,9 +352,13 @@ export async function POST(req: NextRequest) {
       commentId: null,
     });
 
-    const dto = (
-      await toPostDtos([data as unknown as PostRow], currentUser)
-    )[0];
+    const postRow = mapDrizzlePostRow({
+      ...row,
+      authorUsername: currentUser.username,
+      authorName: currentUser.full_name,
+      authorAvatar: currentUser.profile_picture_url,
+    });
+    const dto = (await toPostDtos([postRow], currentUser))[0];
     const signedUrls = (await resolveSignedUrls(dto.imageUrls)).filter(
       (u): u is string => Boolean(u)
     );

@@ -328,7 +328,7 @@ export default function UserProfile() {
                               }
                             : undefined
                     }
-                    className={`relative -mx-3 sm:-mx-4 -mt-4 sm:-mt-8 h-28 bg-slate-200 dark:bg-slate-800/80 overflow-hidden group ${
+                    className={`relative -mx-3 sm:-mx-4 h-32 bg-slate-200 dark:bg-slate-800/80 overflow-hidden group ${
                         isOwnProfile ? 'cursor-pointer' : ''
                     }`}
                 >
@@ -346,7 +346,7 @@ export default function UserProfile() {
                             (userId || cleanUsername) ? goBack() : navigate('/posts', { replace: true });
                         }}
                         aria-label="Back"
-                        className="absolute top-3 left-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
+                        className="absolute top-[max(0.75rem,calc(env(safe-area-inset-top)+0.75rem))] left-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                     >
                         <AltArrowLeftLinearIcon className="w-5 h-5" />
                     </button>
@@ -364,22 +364,11 @@ export default function UserProfile() {
                                 });
                             }}
                             aria-label="Account settings"
-                            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10"
+                            className="absolute top-[max(0.75rem,calc(env(safe-area-inset-top)+0.75rem))] right-3 w-10 h-10 rounded-full bg-slate-900/50 hover:bg-slate-900/70 text-white backdrop-blur flex items-center justify-center transition z-10 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                         >
                             <SettingsIcon className="w-5 h-5" />
                         </button>
                     )}
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            (userId || cleanUsername) ? goBack() : navigate('/posts', { replace: true });
-                        }}
-                        aria-label="Back"
-                        className="absolute top-3 left-3 p-2 rounded-full bg-black/30 hover:bg-black/50 text-white backdrop-blur-sm transition"
-                    >
-                        <AltArrowLeftLinearIcon className="w-5 h-5" />
-                    </button>
                 </div>
 
                 <div className="px-3 -mt-10 relative z-10 flex items-end justify-between gap-3">

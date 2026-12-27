@@ -103,7 +103,7 @@ export default function OAuthButtons({
   };
 
   return (
-    <div className="w-full grid grid-cols-3 gap-3">
+    <div className="w-full flex flex-col gap-2.5">
       {PROVIDERS.map(({ id, supabaseId, name, Icon }) => {
         const label = `${verb} with ${name}`;
         return (
@@ -114,9 +114,10 @@ export default function OAuthButtons({
             aria-label={label}
             title={label}
             onClick={() => handleOAuth(id, supabaseId)}
-            className="h-10 w-full rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-700 dark:text-slate-100 flex items-center justify-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 disabled:opacity-50"
+            className="h-11 w-full rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.99] text-sm font-medium text-slate-700 dark:text-slate-100 flex items-center justify-center gap-2.5 px-4 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 disabled:opacity-50"
           >
             <Icon />
+            <span>{label}</span>
           </button>
         );
       })}

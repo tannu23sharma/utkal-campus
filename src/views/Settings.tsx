@@ -3,7 +3,6 @@ import { useNavigate, useSearchParams } from '@/lib/navigation';
 import {
   AltArrowDownLinearIcon,
   AltArrowLeftLinearIcon,
-  LockLinearIcon,
 } from '@solar-icons/react';
 import { useSmartBack } from '../utils/useSmartBack';
 import type { Provider } from '@supabase/supabase-js';
@@ -504,27 +503,8 @@ export default function Settings() {
           </div>
         </section>
 
-        <section className="py-4 space-y-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Security
-          </h2>
-
-          {security.hasPassword && (
-            <div className="min-h-[44px] flex items-center justify-between gap-4 py-1">
-              <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                Password
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate('/account/security/change-password')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition shrink-0"
-              >
-                Change Password
-              </button>
-            </div>
-          )}
-
-          <div className="space-y-2 pt-1">
+        <section className="py-4 space-y-2">
+          <div className="space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               Sign in methods
             </h3>
@@ -579,43 +559,6 @@ export default function Settings() {
                   </div>
                 );
               })}
-
-              <div className="min-h-[44px] flex items-center justify-between gap-4 py-1">
-                <div className="flex items-center gap-3 min-w-0">
-                  <LockLinearIcon className="w-4 h-4 shrink-0 text-slate-600 dark:text-slate-300" />
-                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    Password
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={
-                    (security.hasPassword && activeMethodCount <= 1) ||
-                    busyProvider === 'password'
-                  }
-                  title={
-                    security.hasPassword && activeMethodCount <= 1
-                      ? LOCKOUT_MESSAGE
-                      : undefined
-                  }
-                  onClick={() =>
-                    security.hasPassword
-                      ? handleUnlinkPassword()
-                      : navigate('/account/security/change-password')
-                  }
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed transition shrink-0 ${
-                    security.hasPassword
-                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/40 dark:hover:bg-rose-950/70 dark:text-rose-400'
-                      : 'bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100'
-                  }`}
-                >
-                  {busyProvider === 'password'
-                    ? 'Disabling...'
-                    : security.hasPassword
-                      ? 'Disable'
-                      : 'Enable'}
-                </button>
-              </div>
             </div>
           </div>
         </section>

@@ -122,8 +122,8 @@ Utkal Campus is a unified **Next.js 16.5.3 App Router (TypeScript)** full-stack 
    - Client components must **NEVER** import server-only database/service modules or access `SUPABASE_SERVICE_ROLE_KEY`.
    - All client API calls go through `src/lib/apiClient.ts` (`/api/*`) and typed DTOs.
 2. **Request Interception (`src/proxy.ts`)**: Handles API authentication guards, JWT verification, and security headers (`X-Content-Type-Options: nosniff`).
-3. **Application / API Layer (`src/app/api/**`, `src/lib/`)**: Next.js Route Handlers, `src/lib/auth.ts`, `src/lib/rbac.ts`, `src/lib/postMapper.ts`, `src/lib/storage.ts`, `src/lib/ogRenderer.tsx`, `src/lib/errors.ts`.
-4. **Database & Storage Layer (`supabase/`)**: Supabase PostgreSQL (`utkal_campus`), Supabase Auth, and private Supabase Storage buckets (`public = false`) accessed via `@supabase/supabase-js`.
+3. **Application / API Layer (`src/app/api/**`, `src/lib/`)**: Next.js Route Handlers, `src/lib/auth.ts`, `src/lib/rbac.ts`, `src/lib/postMapper.ts`, `src/lib/storage.ts`, `src/lib/ogRenderer.tsx`, `src/lib/errors.ts`. Authentication is **OAuth-only** (Google, GitHub, Microsoft/Azure via the unified `/login` screen).
+4. **Database & Storage Layer (`src/db/`, `supabase/`)**: All relational database reads and writes run through **Drizzle ORM** (`src/db/schema.ts`, `src/db/index.ts`, `drizzle.config.ts`) against local Supabase PostgreSQL (`utkal_campus`). Supabase SDK is retained strictly for **Supabase Auth** and **private Storage buckets** (`public = false`).
 
 ---
 

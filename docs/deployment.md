@@ -1,6 +1,6 @@
 # Deployment Manual (Unified Next.js App Router + Supabase on Vercel)
 
-> **Architecture Note:** Utkal Campus is a unified **Next.js 16.5.3 App Router (TypeScript)** full-stack application at the repository root (`src/app/**` for UI pages, `src/app/api/**` for Route Handlers, and `src/proxy.ts` for auth guards and security headers), backed by **Supabase PostgreSQL**, **Supabase Auth**, and **Private Supabase Storage** via `@supabase/supabase-js`.
+> **Architecture Note:** Utkal Campus is a unified **Next.js 16.5.3 App Router (TypeScript)** full-stack application at the repository root (`src/app/**` for UI pages, `src/app/api/**` for Route Handlers, and `src/proxy.ts` for auth guards and security headers), using **Drizzle ORM** (`src/db/`) against **Supabase PostgreSQL**, with **Supabase Auth** (OAuth-only) and **Private Supabase Storage**.
 
 ---
 

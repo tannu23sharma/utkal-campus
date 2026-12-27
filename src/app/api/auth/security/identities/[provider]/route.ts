@@ -1,8 +1,9 @@
+import { and, eq, ilike } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { db, userIdentities } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
-import { buildSecurityPayload, hasActivePassword } from '@/lib/securityPayload';
-import { getSupabaseAdmin } from '@/lib/supabase';
+import { buildSecurityPayload } from '@/lib/securityPayload';
 
 const SUPPORTED_PROVIDERS = new Set(['google', 'github', 'microsoft', 'azure']);
 
@@ -24,13 +25,11 @@ export async function DELETE(
     }
 
     const user = await getCurrentUser(req);
-    const supabase = getSupabaseAdmin();
-    const { data } = await supabase
-      .from('user_identities')
-      .select('provider')
-      .eq('user_id', user.id);
+    const rows = await db
+      .select({ provider: userIdentities.provider })
+      .from(userIdentities)
+      .where(eq(userIdentities.userId, user.id));
 
-    const rows = (data || []) as { provider: string }[];
     const isConnected = rows.some(
       (i) => i.provider.toLowerCase() === normalized
     );
@@ -44,8 +43,7 @@ export async function DELETE(
       );
     }
 
-    const activeMethods = (hasActivePassword(user) ? 1 : 0) + rows.length;
-    if (activeMethods <= 1) {
+    if (rows.length <= 1) {
       return NextResponse.json(
         {
           error: 'At least one sign-in method required',
@@ -55,11 +53,14 @@ export async function DELETE(
       );
     }
 
-    await supabase
-      .from('user_identities')
-      .delete()
-      .eq('user_id', user.id)
-      .ilike('provider', normalized);
+    await db
+      .delete(userIdentities)
+      .where(
+        and(
+          eq(userIdentities.userId, user.id),
+          ilike(userIdentities.provider, normalized)
+        )
+      );
 
     return NextResponse.json({
       ...(await buildSecurityPayload(user)),

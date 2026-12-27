@@ -1,6 +1,14 @@
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import {
+  commentLikes,
+  comments,
+  db,
+  notifications,
+  postLikes,
+  users,
+} from '@/db';
 import type { DbUser } from './auth';
 import type { PostRow } from './postMapper';
-import { getSupabaseAdmin } from './supabase';
 
 export type NotificationType =
   | 'POST_LIKE'
@@ -54,13 +62,12 @@ export function extractMentions(text: string | null | undefined): string[] {
 async function fetchActorNames(ids: number[]): Promise<Map<number, string>> {
   const map = new Map<number, string>();
   if (ids.length === 0) return map;
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from('users')
-    .select('id, full_name')
-    .in('id', ids);
-  for (const row of (data || []) as { id: number; full_name: string }[]) {
-    map.set(Number(row.id), row.full_name || 'Someone');
+  const rows = await db
+    .select({ id: users.id, fullName: users.fullName })
+    .from(users)
+    .where(inArray(users.id, ids));
+  for (const row of rows) {
+    map.set(Number(row.id), row.fullName || 'Someone');
   }
   return map;
 }
@@ -73,18 +80,16 @@ export async function reconcilePostLikeNotification(
   const postId = Number(post.id);
   if (!recipientId || !postId) return;
 
-  const supabase = getSupabaseAdmin();
-  const { data: likeRows } = await supabase
-    .from('post_likes')
-    .select('id, user_id')
-    .eq('post_id', postId)
-    .neq('user_id', recipientId)
-    .order('id', { ascending: false });
+  const likeRows = await db
+    .select({ id: postLikes.id, userId: postLikes.userId })
+    .from(postLikes)
+    .where(and(eq(postLikes.postId, postId), ne(postLikes.userId, recipientId)))
+    .orderBy(desc(postLikes.id));
 
   const actorIds: number[] = [];
   const seen = new Set<number>();
-  for (const row of (likeRows || []) as { user_id: number }[]) {
-    const uid = Number(row.user_id);
+  for (const row of likeRows) {
+    const uid = Number(row.userId);
     if (!seen.has(uid)) {
       seen.add(uid);
       actorIds.push(uid);
@@ -92,12 +97,15 @@ export async function reconcilePostLikeNotification(
   }
 
   if (actorIds.length === 0) {
-    await supabase
-      .from('notifications')
-      .delete()
-      .eq('recipient_id', recipientId)
-      .eq('type', 'POST_LIKE')
-      .eq('post_id', postId);
+    await db
+      .delete(notifications)
+      .where(
+        and(
+          eq(notifications.recipientId, recipientId),
+          eq(notifications.type, 'POST_LIKE'),
+          eq(notifications.postId, postId)
+        )
+      );
     return;
   }
 
@@ -110,45 +118,56 @@ export async function reconcilePostLikeNotification(
     postTargetLabel(post.category)
   );
 
-  const { data: existing } = await supabase
-    .from('notifications')
-    .select('id')
-    .eq('recipient_id', recipientId)
-    .eq('type', 'POST_LIKE')
-    .eq('post_id', postId)
-    .limit(1)
-    .maybeSingle();
+  const existing = await db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.recipientId, recipientId),
+        eq(notifications.type, 'POST_LIKE'),
+        eq(notifications.postId, postId)
+      )
+    )
+    .limit(1);
 
-  if (existing?.id) {
-    const patch: Record<string, unknown> = {
-      actor_ids: topIds,
-      actor_count: actorIds.length,
-      message,
-    };
+  if (existing[0]?.id) {
     if (isNewLike) {
-      patch.is_read = false;
-      patch.updated_at = new Date().toISOString();
+      await db
+        .update(notifications)
+        .set({
+          actorIds: topIds,
+          actorCount: actorIds.length,
+          message,
+          isRead: false,
+          updatedAt: new Date(),
+        })
+        .where(eq(notifications.id, existing[0].id));
+    } else {
+      await db
+        .update(notifications)
+        .set({
+          actorIds: topIds,
+          actorCount: actorIds.length,
+          message,
+        })
+        .where(eq(notifications.id, existing[0].id));
     }
-    await supabase
-      .from('notifications')
-      .update(patch)
-      .eq('id', existing.id);
     return;
   }
 
   if (!isNewLike) return;
 
-  const now = new Date().toISOString();
-  await supabase.from('notifications').insert({
-    recipient_id: recipientId,
+  const now = new Date();
+  await db.insert(notifications).values({
+    recipientId,
     type: 'POST_LIKE',
-    post_id: postId,
-    actor_ids: topIds,
-    actor_count: actorIds.length,
+    postId,
+    actorIds: topIds,
+    actorCount: actorIds.length,
     message,
-    is_read: false,
-    created_at: now,
-    updated_at: now,
+    isRead: false,
+    createdAt: now,
+    updatedAt: now,
   });
 }
 
@@ -156,30 +175,37 @@ export async function reconcileCommentLikeNotification(
   commentId: number,
   isNewLike: boolean
 ): Promise<void> {
-  const supabase = getSupabaseAdmin();
-  const { data: comment } = await supabase
-    .from('comments')
-    .select('id, post_id, author_id')
-    .eq('id', commentId)
-    .limit(1)
-    .maybeSingle();
+  const commentRows = await db
+    .select({
+      id: comments.id,
+      postId: comments.postId,
+      authorId: comments.authorId,
+    })
+    .from(comments)
+    .where(eq(comments.id, commentId))
+    .limit(1);
+  const comment = commentRows[0];
   if (!comment) return;
 
-  const recipientId = Number(comment.author_id);
-  const postId = Number(comment.post_id);
+  const recipientId = Number(comment.authorId);
+  const postId = Number(comment.postId);
   if (!recipientId || !postId) return;
 
-  const { data: likeRows } = await supabase
-    .from('comment_likes')
-    .select('id, user_id')
-    .eq('comment_id', commentId)
-    .neq('user_id', recipientId)
-    .order('id', { ascending: false });
+  const likeRows = await db
+    .select({ id: commentLikes.id, userId: commentLikes.userId })
+    .from(commentLikes)
+    .where(
+      and(
+        eq(commentLikes.commentId, commentId),
+        ne(commentLikes.userId, recipientId)
+      )
+    )
+    .orderBy(desc(commentLikes.id));
 
   const actorIds: number[] = [];
   const seen = new Set<number>();
-  for (const row of (likeRows || []) as { user_id: number }[]) {
-    const uid = Number(row.user_id);
+  for (const row of likeRows) {
+    const uid = Number(row.userId);
     if (!seen.has(uid)) {
       seen.add(uid);
       actorIds.push(uid);
@@ -187,12 +213,15 @@ export async function reconcileCommentLikeNotification(
   }
 
   if (actorIds.length === 0) {
-    await supabase
-      .from('notifications')
-      .delete()
-      .eq('recipient_id', recipientId)
-      .eq('type', 'COMMENT_LIKE')
-      .eq('comment_id', commentId);
+    await db
+      .delete(notifications)
+      .where(
+        and(
+          eq(notifications.recipientId, recipientId),
+          eq(notifications.type, 'COMMENT_LIKE'),
+          eq(notifications.commentId, commentId)
+        )
+      );
     return;
   }
 
@@ -201,46 +230,57 @@ export async function reconcileCommentLikeNotification(
   const names = topIds.map((uid) => nameMap.get(uid) || 'Someone');
   const message = formatGroupedLikeMessage(names, actorIds.length, 'comment');
 
-  const { data: existing } = await supabase
-    .from('notifications')
-    .select('id')
-    .eq('recipient_id', recipientId)
-    .eq('type', 'COMMENT_LIKE')
-    .eq('comment_id', commentId)
-    .limit(1)
-    .maybeSingle();
+  const existing = await db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.recipientId, recipientId),
+        eq(notifications.type, 'COMMENT_LIKE'),
+        eq(notifications.commentId, commentId)
+      )
+    )
+    .limit(1);
 
-  if (existing?.id) {
-    const patch: Record<string, unknown> = {
-      actor_ids: topIds,
-      actor_count: actorIds.length,
-      message,
-    };
+  if (existing[0]?.id) {
     if (isNewLike) {
-      patch.is_read = false;
-      patch.updated_at = new Date().toISOString();
+      await db
+        .update(notifications)
+        .set({
+          actorIds: topIds,
+          actorCount: actorIds.length,
+          message,
+          isRead: false,
+          updatedAt: new Date(),
+        })
+        .where(eq(notifications.id, existing[0].id));
+    } else {
+      await db
+        .update(notifications)
+        .set({
+          actorIds: topIds,
+          actorCount: actorIds.length,
+          message,
+        })
+        .where(eq(notifications.id, existing[0].id));
     }
-    await supabase
-      .from('notifications')
-      .update(patch)
-      .eq('id', existing.id);
     return;
   }
 
   if (!isNewLike) return;
 
-  const now = new Date().toISOString();
-  await supabase.from('notifications').insert({
-    recipient_id: recipientId,
+  const now = new Date();
+  await db.insert(notifications).values({
+    recipientId,
     type: 'COMMENT_LIKE',
-    post_id: postId,
-    comment_id: commentId,
-    actor_ids: topIds,
-    actor_count: actorIds.length,
+    postId,
+    commentId,
+    actorIds: topIds,
+    actorCount: actorIds.length,
     message,
-    is_read: false,
-    created_at: now,
-    updated_at: now,
+    isRead: false,
+    createdAt: now,
+    updatedAt: now,
   });
 }
 
@@ -264,19 +304,18 @@ export async function notifyCommentOrReply(params: {
     ? `${actorFirst} replied to your comment.`
     : `${actorFirst} commented on your ${target}.`;
 
-  const now = new Date().toISOString();
-  const supabase = getSupabaseAdmin();
-  await supabase.from('notifications').insert({
-    recipient_id: Number(params.recipientId),
+  const now = new Date();
+  await db.insert(notifications).values({
+    recipientId: Number(params.recipientId),
     type: params.isReply ? 'REPLY' : 'COMMENT',
-    post_id: Number(params.postId),
-    comment_id: Number(params.commentId),
-    actor_ids: [Number(params.actor.id)],
-    actor_count: 1,
+    postId: Number(params.postId),
+    commentId: Number(params.commentId),
+    actorIds: [Number(params.actor.id)],
+    actorCount: 1,
     message,
-    is_read: false,
-    created_at: now,
-    updated_at: now,
+    isRead: false,
+    createdAt: now,
+    updatedAt: now,
   });
 }
 
@@ -291,11 +330,10 @@ export async function notifyMentions(params: {
   const handles = extractMentions(params.content);
   if (handles.length === 0) return;
 
-  const supabase = getSupabaseAdmin();
-  const { data: users } = await supabase
-    .from('users')
-    .select('id, username')
-    .in('username', handles);
+  const mentionedUsers = await db
+    .select({ id: users.id, username: users.username })
+    .from(users)
+    .where(inArray(users.username, handles));
 
   const exclude = new Set<number>([
     Number(params.actor.id),
@@ -305,25 +343,25 @@ export async function notifyMentions(params: {
   const message = params.commentId
     ? `${actorFirst} mentioned you in a comment.`
     : `${actorFirst} mentioned you in a ${postTargetLabel(params.postCategory)}.`;
-  const now = new Date().toISOString();
+  const now = new Date();
 
-  const rows = ((users || []) as { id: number; username: string | null }[])
+  const rows = mentionedUsers
     .filter((u) => !exclude.has(Number(u.id)))
     .map((u) => ({
-      recipient_id: Number(u.id),
+      recipientId: Number(u.id),
       type: 'MENTION' as const,
-      post_id: Number(params.postId),
-      comment_id: params.commentId ? Number(params.commentId) : null,
-      actor_ids: [Number(params.actor.id)],
-      actor_count: 1,
+      postId: Number(params.postId),
+      commentId: params.commentId ? Number(params.commentId) : null,
+      actorIds: [Number(params.actor.id)],
+      actorCount: 1,
       message,
-      is_read: false,
-      created_at: now,
-      updated_at: now,
+      isRead: false,
+      createdAt: now,
+      updatedAt: now,
     }));
 
   if (rows.length > 0) {
-    await supabase.from('notifications').insert(rows);
+    await db.insert(notifications).values(rows);
   }
 }
 
@@ -334,18 +372,17 @@ export async function notifyModeration(params: {
   commentId?: number | null;
 }): Promise<void> {
   if (!params.recipientId) return;
-  const now = new Date().toISOString();
-  const supabase = getSupabaseAdmin();
-  await supabase.from('notifications').insert({
-    recipient_id: Number(params.recipientId),
+  const now = new Date();
+  await db.insert(notifications).values({
+    recipientId: Number(params.recipientId),
     type: 'GENERAL',
-    post_id: params.postId ?? null,
-    comment_id: params.commentId ?? null,
-    actor_ids: [],
-    actor_count: 1,
+    postId: params.postId ?? null,
+    commentId: params.commentId ?? null,
+    actorIds: [],
+    actorCount: 1,
     message: params.message,
-    is_read: false,
-    created_at: now,
-    updated_at: now,
+    isRead: false,
+    createdAt: now,
+    updatedAt: now,
   });
 }

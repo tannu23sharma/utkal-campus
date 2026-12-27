@@ -1,19 +1,21 @@
+import { count, desc, eq, inArray } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  academicResources,
+  bannedEmails,
+  comments,
+  courses,
+  db,
+  departments,
+  postImages,
+  posts,
+  users,
+} from '@/db';
 import { countActiveAdmins, logAdminAction } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { assertAdmin, assertStaff } from '@/lib/rbac';
 import { deleteStorageRef, extractMediaJsonRefs } from '@/lib/storage';
-import { getSupabaseAdmin } from '@/lib/supabase';
-
-interface RelName {
-  name?: string | null;
-}
-
-function unwrapName(rel: RelName | RelName[] | null | undefined): string | null {
-  if (!rel) return null;
-  return (Array.isArray(rel) ? rel[0]?.name : rel.name) ?? null;
-}
 
 export async function GET(
   req: NextRequest,
@@ -28,68 +30,76 @@ export async function GET(
       throw new ApiError(404, 'NOT_FOUND');
     }
 
-    const supabase = getSupabaseAdmin();
-    const { data: u } = await supabase
-      .from('users')
-      .select(
-        'id, full_name, username, email, role, account_status, created_at, departments:department_id ( name ), courses:course_id ( name )'
-      )
-      .eq('id', id)
-      .limit(1)
-      .maybeSingle();
+    const userRows = await db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        username: users.username,
+        email: users.email,
+        role: users.role,
+        accountStatus: users.accountStatus,
+        createdAt: users.createdAt,
+        department: departments.name,
+        course: courses.name,
+      })
+      .from(users)
+      .leftJoin(departments, eq(users.departmentId, departments.id))
+      .leftJoin(courses, eq(users.courseId, courses.id))
+      .where(eq(users.id, id))
+      .limit(1);
 
-    if (!u) throw new ApiError(404, 'NOT_FOUND');
+    const raw = userRows[0];
+    if (!raw) throw new ApiError(404, 'NOT_FOUND');
 
     const [postsCount, commentsCount, resourcesCount, recentPosts] =
       await Promise.all([
-        supabase
-          .from('posts')
-          .select('id', { count: 'exact', head: true })
-          .eq('author_id', id),
-        supabase
-          .from('comments')
-          .select('id', { count: 'exact', head: true })
-          .eq('author_id', id),
-        supabase
-          .from('academic_resources')
-          .select('id', { count: 'exact', head: true })
-          .eq('uploaded_by_id', id),
-        supabase
-          .from('posts')
-          .select('id, public_id, category, title, content, is_restricted, created_at')
-          .eq('author_id', id)
-          .order('created_at', { ascending: false })
+        db
+          .select({ value: count() })
+          .from(posts)
+          .where(eq(posts.authorId, id)),
+        db
+          .select({ value: count() })
+          .from(comments)
+          .where(eq(comments.authorId, id)),
+        db
+          .select({ value: count() })
+          .from(academicResources)
+          .where(eq(academicResources.uploadedById, id)),
+        db
+          .select({
+            id: posts.id,
+            public_id: posts.publicId,
+            category: posts.category,
+            title: posts.title,
+            content: posts.content,
+            is_restricted: posts.isRestricted,
+            created_at: posts.createdAt,
+          })
+          .from(posts)
+          .where(eq(posts.authorId, id))
+          .orderBy(desc(posts.createdAt))
           .limit(10),
       ]);
-
-    const raw = u as unknown as {
-      id: number;
-      full_name: string;
-      username: string | null;
-      email: string;
-      role: string;
-      account_status: string | null;
-      created_at: string;
-      departments: RelName | RelName[] | null;
-      courses: RelName | RelName[] | null;
-    };
 
     return NextResponse.json({
       user: {
         id: Number(raw.id),
-        fullName: raw.full_name,
+        fullName: raw.fullName,
         username: raw.username,
         email: raw.email,
         role: raw.role === 'STUDENT' ? 'USER' : raw.role,
-        status: (raw.account_status || 'ACTIVE').toUpperCase(),
-        department: unwrapName(raw.departments),
-        course: unwrapName(raw.courses),
-        createdAt: raw.created_at,
-        postCount: postsCount.count ?? 0,
-        commentCount: commentsCount.count ?? 0,
-        resourceCount: resourcesCount.count ?? 0,
+        status: (raw.accountStatus || 'ACTIVE').toUpperCase(),
+        department: raw.department ?? null,
+        course: raw.course ?? null,
+        createdAt: raw.createdAt.toISOString(),
+        postCount: Number(postsCount[0]?.value ?? 0),
+        commentCount: Number(commentsCount[0]?.value ?? 0),
+        resourceCount: Number(resourcesCount[0]?.value ?? 0),
       },
-      recentPosts: recentPosts.data || [],
+      recentPosts: recentPosts.map((p) => ({
+        ...p,
+        created_at: p.created_at.toISOString(),
+      })),
     });
   } catch (err) {
     return handleApiError(err);
@@ -115,19 +125,24 @@ export async function PATCH(
       reason?: string;
     };
 
-    const supabase = getSupabaseAdmin();
-    const { data: target } = await supabase
-      .from('users')
-      .select('id, full_name, email, role, account_status')
-      .eq('id', id)
-      .limit(1)
-      .maybeSingle();
+    const targetRows = await db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+        role: users.role,
+        accountStatus: users.accountStatus,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
 
+    const target = targetRows[0];
     if (!target) throw new ApiError(404, 'NOT_FOUND');
 
     const isSelf = Number(target.id) === Number(actor.id);
     const isTargetActiveAdmin =
-      target.role === 'ADMIN' && (target.account_status || 'ACTIVE') === 'ACTIVE';
+      target.role === 'ADMIN' && (target.accountStatus || 'ACTIVE') === 'ACTIVE';
 
     if (body.action === 'assign_role') {
       const nextRole =
@@ -137,21 +152,29 @@ export async function PATCH(
             ? 'MODERATOR'
             : 'STUDENT';
       if (isSelf && nextRole !== 'ADMIN') {
-        throw new ApiError(400, 'VALIDATION_FAILED', "You can't remove your own admin access.");
+        throw new ApiError(
+          400,
+          'VALIDATION_FAILED',
+          "You can't remove your own admin access."
+        );
       }
       if (isTargetActiveAdmin && nextRole !== 'ADMIN') {
         const activeAdmins = await countActiveAdmins();
         if (activeAdmins <= 1) {
-          throw new ApiError(400, 'VALIDATION_FAILED', 'At least one active admin is required.');
+          throw new ApiError(
+            400,
+            'VALIDATION_FAILED',
+            'At least one active admin is required.'
+          );
         }
       }
-      await supabase.from('users').update({ role: nextRole }).eq('id', id);
+      await db.update(users).set({ role: nextRole }).where(eq(users.id, id));
       await logAdminAction({
         actor,
         action: 'ASSIGN_ROLE',
         targetType: 'user',
         targetId: id,
-        targetLabel: `${target.full_name} (${target.email}) -> ${nextRole === 'STUDENT' ? 'USER' : nextRole}`,
+        targetLabel: `${target.fullName} (${target.email}) -> ${nextRole === 'STUDENT' ? 'USER' : nextRole}`,
         reason: body.reason,
       });
       return NextResponse.json({
@@ -162,31 +185,45 @@ export async function PATCH(
 
     if (body.action === 'dismiss') {
       if (isSelf) {
-        throw new ApiError(400, 'VALIDATION_FAILED', "You can't dismiss your own account.");
+        throw new ApiError(
+          400,
+          'VALIDATION_FAILED',
+          "You can't dismiss your own account."
+        );
       }
       if (isTargetActiveAdmin && (await countActiveAdmins()) <= 1) {
-        throw new ApiError(400, 'VALIDATION_FAILED', 'At least one active admin is required.');
+        throw new ApiError(
+          400,
+          'VALIDATION_FAILED',
+          'At least one active admin is required.'
+        );
       }
-      await supabase.from('users').update({ account_status: 'DISMISSED' }).eq('id', id);
+      await db
+        .update(users)
+        .set({ accountStatus: 'DISMISSED' })
+        .where(eq(users.id, id));
       await logAdminAction({
         actor,
         action: 'DISMISS_USER',
         targetType: 'user',
         targetId: id,
-        targetLabel: `${target.full_name} (${target.email})`,
+        targetLabel: `${target.fullName} (${target.email})`,
         reason: body.reason,
       });
       return NextResponse.json({ status: 'ok', accountStatus: 'DISMISSED' });
     }
 
     if (body.action === 'restore') {
-      await supabase.from('users').update({ account_status: 'ACTIVE' }).eq('id', id);
+      await db
+        .update(users)
+        .set({ accountStatus: 'ACTIVE' })
+        .where(eq(users.id, id));
       await logAdminAction({
         actor,
         action: 'RESTORE_USER',
         targetType: 'user',
         targetId: id,
-        targetLabel: `${target.full_name} (${target.email})`,
+        targetLabel: `${target.fullName} (${target.email})`,
         reason: body.reason,
       });
       return NextResponse.json({ status: 'ok', accountStatus: 'ACTIVE' });
@@ -194,24 +231,44 @@ export async function PATCH(
 
     if (body.action === 'ban') {
       if (isSelf) {
-        throw new ApiError(400, 'VALIDATION_FAILED', "You can't ban your own account.");
+        throw new ApiError(
+          400,
+          'VALIDATION_FAILED',
+          "You can't ban your own account."
+        );
       }
       if (isTargetActiveAdmin && (await countActiveAdmins()) <= 1) {
-        throw new ApiError(400, 'VALIDATION_FAILED', 'At least one active admin is required.');
+        throw new ApiError(
+          400,
+          'VALIDATION_FAILED',
+          'At least one active admin is required.'
+        );
       }
       const normalizedEmail = target.email.trim().toLowerCase();
-      await supabase.from('banned_emails').upsert({
-        email: normalizedEmail,
-        reason: body.reason?.trim() || null,
-        banned_by_id: Number(actor.id),
-      });
-      await supabase.from('users').update({ account_status: 'BANNED' }).eq('id', id);
+      await db
+        .insert(bannedEmails)
+        .values({
+          email: normalizedEmail,
+          reason: body.reason?.trim() || null,
+          bannedById: Number(actor.id),
+        })
+        .onConflictDoUpdate({
+          target: bannedEmails.email,
+          set: {
+            reason: body.reason?.trim() || null,
+            bannedById: Number(actor.id),
+          },
+        });
+      await db
+        .update(users)
+        .set({ accountStatus: 'BANNED' })
+        .where(eq(users.id, id));
       await logAdminAction({
         actor,
         action: 'BAN_USER',
         targetType: 'user',
         targetId: id,
-        targetLabel: `${target.full_name} (${normalizedEmail})`,
+        targetLabel: `${target.fullName} (${normalizedEmail})`,
         reason: body.reason,
       });
       return NextResponse.json({ status: 'ok', accountStatus: 'BANNED' });
@@ -219,14 +276,19 @@ export async function PATCH(
 
     if (body.action === 'unban') {
       const normalizedEmail = target.email.trim().toLowerCase();
-      await supabase.from('banned_emails').delete().eq('email', normalizedEmail);
-      await supabase.from('users').update({ account_status: 'ACTIVE' }).eq('id', id);
+      await db
+        .delete(bannedEmails)
+        .where(eq(bannedEmails.email, normalizedEmail));
+      await db
+        .update(users)
+        .set({ accountStatus: 'ACTIVE' })
+        .where(eq(users.id, id));
       await logAdminAction({
         actor,
         action: 'UNBAN_USER',
         targetType: 'user',
         targetId: id,
-        targetLabel: `${target.full_name} (${normalizedEmail})`,
+        targetLabel: `${target.fullName} (${normalizedEmail})`,
         reason: body.reason,
       });
       return NextResponse.json({ status: 'ok', accountStatus: 'ACTIVE' });
@@ -251,58 +313,82 @@ export async function DELETE(
       throw new ApiError(404, 'NOT_FOUND');
     }
 
-    const supabase = getSupabaseAdmin();
-    const { data: target } = await supabase
-      .from('users')
-      .select('id, full_name, email, role, account_status, profile_picture_url, banner_image_url')
-      .eq('id', id)
-      .limit(1)
-      .maybeSingle();
+    const targetRows = await db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+        role: users.role,
+        accountStatus: users.accountStatus,
+        profilePictureUrl: users.profilePictureUrl,
+        bannerImageUrl: users.bannerImageUrl,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
 
+    const target = targetRows[0];
     if (!target) throw new ApiError(404, 'NOT_FOUND');
 
     if (Number(target.id) === Number(actor.id)) {
-      throw new ApiError(400, 'VALIDATION_FAILED', "You can't delete your own account.");
+      throw new ApiError(
+        400,
+        'VALIDATION_FAILED',
+        "You can't delete your own account."
+      );
     }
     if (
       target.role === 'ADMIN' &&
-      (target.account_status || 'ACTIVE') === 'ACTIVE' &&
+      (target.accountStatus || 'ACTIVE') === 'ACTIVE' &&
       (await countActiveAdmins()) <= 1
     ) {
-      throw new ApiError(400, 'VALIDATION_FAILED', 'At least one active admin is required.');
+      throw new ApiError(
+        400,
+        'VALIDATION_FAILED',
+        'At least one active admin is required.'
+      );
     }
 
-    const [postRowsRes, resRowsRes, commentRowsRes] = await Promise.all([
-      supabase.from('posts').select('id, image_url').eq('author_id', id),
-      supabase
-        .from('academic_resources')
-        .select('file_url, preview_image_url')
-        .eq('uploaded_by_id', id),
-      supabase.from('comments').select('media_json').eq('author_id', id),
+    const [postRows, resRows, commentRows] = await Promise.all([
+      db
+        .select({ id: posts.id, imageUrl: posts.imageUrl })
+        .from(posts)
+        .where(eq(posts.authorId, id)),
+      db
+        .select({
+          fileUrl: academicResources.fileUrl,
+          previewImageUrl: academicResources.previewImageUrl,
+        })
+        .from(academicResources)
+        .where(eq(academicResources.uploadedById, id)),
+      db
+        .select({ mediaJson: comments.mediaJson })
+        .from(comments)
+        .where(eq(comments.authorId, id)),
     ]);
 
     const refs = new Set<string>();
-    if (target.profile_picture_url) refs.add(target.profile_picture_url);
-    if (target.banner_image_url) refs.add(target.banner_image_url);
-    const postIds = (postRowsRes.data || []).map((p) => Number(p.id));
-    for (const p of postRowsRes.data || []) {
-      if (p.image_url) refs.add(p.image_url);
+    if (target.profilePictureUrl) refs.add(target.profilePictureUrl);
+    if (target.bannerImageUrl) refs.add(target.bannerImageUrl);
+    const postIds = postRows.map((p) => Number(p.id));
+    for (const p of postRows) {
+      if (p.imageUrl) refs.add(p.imageUrl);
     }
     if (postIds.length > 0) {
-      const { data: imgRows } = await supabase
-        .from('post_images')
-        .select('storage_ref')
-        .in('post_id', postIds);
-      for (const img of imgRows || []) {
-        if (img.storage_ref) refs.add(img.storage_ref);
+      const imgRows = await db
+        .select({ storageRef: postImages.storageRef })
+        .from(postImages)
+        .where(inArray(postImages.postId, postIds));
+      for (const img of imgRows) {
+        if (img.storageRef) refs.add(img.storageRef);
       }
     }
-    for (const r of resRowsRes.data || []) {
-      if (r.file_url) refs.add(r.file_url);
-      if (r.preview_image_url) refs.add(r.preview_image_url);
+    for (const r of resRows) {
+      if (r.fileUrl) refs.add(r.fileUrl);
+      if (r.previewImageUrl) refs.add(r.previewImageUrl);
     }
-    for (const c of commentRowsRes.data || []) {
-      for (const ref of extractMediaJsonRefs(c.media_json)) {
+    for (const c of commentRows) {
+      for (const ref of extractMediaJsonRefs(c.mediaJson)) {
         refs.add(ref);
       }
     }
@@ -312,10 +398,10 @@ export async function DELETE(
       action: 'DELETE_USER',
       targetType: 'user',
       targetId: id,
-      targetLabel: `${target.full_name} (${target.email})`,
+      targetLabel: `${target.fullName} (${target.email})`,
     });
 
-    await supabase.from('users').delete().eq('id', id);
+    await db.delete(users).where(eq(users.id, id));
 
     if (refs.size > 0) {
       await Promise.allSettled(

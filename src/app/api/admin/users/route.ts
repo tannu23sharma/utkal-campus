@@ -1,17 +1,9 @@
+import { desc, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { courses, db, departments, users } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
 import { assertStaff } from '@/lib/rbac';
-import { getSupabaseAdmin } from '@/lib/supabase';
-
-interface RelName {
-  name?: string | null;
-}
-
-function unwrapName(rel: RelName | RelName[] | null | undefined): string | null {
-  if (!rel) return null;
-  return (Array.isArray(rel) ? rel[0]?.name : rel.name) ?? null;
-}
 
 export async function GET(req: NextRequest) {
   try {
@@ -23,37 +15,36 @@ export async function GET(req: NextRequest) {
     const roleFilter = (sp.get('role') || 'ALL').toUpperCase();
     const statusFilter = (sp.get('status') || 'ALL').toUpperCase();
 
-    const supabase = getSupabaseAdmin();
-    const { data } = await supabase
-      .from('users')
-      .select(
-        'id, full_name, username, email, role, account_status, created_at, departments:department_id ( name ), courses:course_id ( name )'
-      )
-      .order('created_at', { ascending: false })
+    const data = await db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        username: users.username,
+        email: users.email,
+        role: users.role,
+        accountStatus: users.accountStatus,
+        createdAt: users.createdAt,
+        department: departments.name,
+        course: courses.name,
+      })
+      .from(users)
+      .leftJoin(departments, eq(users.departmentId, departments.id))
+      .leftJoin(courses, eq(users.courseId, courses.id))
+      .orderBy(desc(users.createdAt))
       .limit(200);
 
-    const users = ((data || []) as unknown as {
-      id: number;
-      full_name: string;
-      username: string | null;
-      email: string;
-      role: string;
-      account_status: string | null;
-      created_at: string;
-      departments: RelName | RelName[] | null;
-      courses: RelName | RelName[] | null;
-    }[])
+    const list = data
       .map((u) => ({
         id: Number(u.id),
-        fullName: u.full_name,
+        fullName: u.fullName,
         username: u.username,
         email: u.email,
         role: u.role === 'STUDENT' ? 'USER' : u.role,
         rawRole: u.role,
-        status: (u.account_status || 'ACTIVE').toUpperCase(),
-        department: unwrapName(u.departments),
-        course: unwrapName(u.courses),
-        createdAt: u.created_at,
+        status: (u.accountStatus || 'ACTIVE').toUpperCase(),
+        department: u.department ?? null,
+        course: u.course ?? null,
+        createdAt: u.createdAt.toISOString(),
       }))
       .filter((u) => {
         if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
@@ -68,7 +59,7 @@ export async function GET(req: NextRequest) {
         );
       });
 
-    return NextResponse.json({ users });
+    return NextResponse.json({ users: list });
   } catch (err) {
     return handleApiError(err);
   }

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { db, users } from '@/db';
 import { findUserByEmail, generateUniqueUsername } from '@/lib/auth';
 import type { DbUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
 import { signAppJwt } from '@/lib/jwt';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 interface GoogleTokenInfo {
   aud?: string;
@@ -19,7 +19,10 @@ export async function POST(req: NextRequest) {
     const idToken = body?.credential;
     if (!idToken || !idToken.trim()) {
       return NextResponse.json(
-        { error: 'Missing Google credential', message: 'Missing Google credential' },
+        {
+          error: 'Missing Google credential',
+          message: 'Missing Google credential',
+        },
         { status: 400 }
       );
     }
@@ -56,8 +59,10 @@ export async function POST(req: NextRequest) {
     if (!user && mode === 'LOGIN') {
       return NextResponse.json(
         {
-          error: 'No account found with this Google email. Please register first.',
-          message: 'No account found with this Google email. Please register first.',
+          error:
+            'No account found with this Google email. Please register first.',
+          message:
+            'No account found with this Google email. Please register first.',
         },
         { status: 404 }
       );
@@ -66,18 +71,15 @@ export async function POST(req: NextRequest) {
     if (!user) {
       const baseName = payload.name || email.split('@')[0];
       const username = await generateUniqueUsername(baseName);
-      const supabase = getSupabaseAdmin();
-      await supabase.from('users').insert({
-        full_name: baseName,
+      await db.insert(users).values({
+        fullName: baseName,
         username,
         email,
         role: 'STUDENT',
-        profile_completed: false,
-        email_verified: true,
-        password_login_enabled: false,
-        profile_picture_url: payload.picture || null,
-        course_id: null,
-        department_id: null,
+        profileCompleted: false,
+        profilePictureUrl: payload.picture || null,
+        courseId: null,
+        departmentId: null,
       });
       user = await findUserByEmail(email);
     }
