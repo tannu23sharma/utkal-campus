@@ -1,60 +1,28 @@
 # Utkal Campus
 
-A mobile-first campus community platform for Utkal University students: posts, announcements, study resources, and lost & found.
+One quiet, organized place for everything happening at Utkal University.
 
-## Stack
+Campus life is scattered across group chats, notice boards, and forwarded PDFs. Utkal Campus brings it all together—so you can find what you need in seconds, share with the right people, and stay in the loop without the noise.
 
-- **Frontend:** React 19, Vite 8, Tailwind CSS v4, TipTap, `@solar-icons/react`
-- **Backend:** Spring Boot 4.2.1 (Java 17), Spring Data JPA, Spring Security (JWT + Supabase Auth PKCE)
-- **Database:** PostgreSQL (`utkal_campus`) with HikariCP pooling
+## What You Can Do
 
-## Quick Start
+- **Share posts & threads** — Ask a question, start a discussion, or tell a story across connected posts.
+- **Stay updated with announcements** — Read clear notices from campus without digging through buried messages.
+- **Find study resources** — Browse and share notes, past question papers, and syllabi organized by course, year, and subject.
+- **Recover lost items** — Post what you lost or found with its location, and mark it resolved once it's back with its owner.
+- **Reach the right audience** — Share with the whole university or keep updates focused on classmates in your course.
 
-```bash
-# 1. Reset & seed PostgreSQL (utkal_campus) from scratch
-psql -h localhost -p 54322 -U postgres -d utkal_campus -v ON_ERROR_STOP=1 -f backend/src/main/resources/db/schema.sql
-psql -h localhost -p 54322 -U postgres -d utkal_campus -v ON_ERROR_STOP=1 -f backend/src/main/resources/db/seed.sql
+## Designed to Feel Calm
 
-# 2. Build frontend (with route-level code-splitting)
-npm --prefix frontend run build
+Utkal Campus is built for phones first, with clean typography, light and dark modes, and simple, plain-language messages throughout. No clutter. No distractions.
 
-# 3. Start frontend production preview on port 6000
-npm --prefix frontend run preview -- --port 6000 --host
+## Learn More
 
-# 4. Run backend tests & start API server on port 8080
-cd backend && ./mvnw test
-cd backend && ./mvnw spring-boot:run
-```
+Want to dive deeper into how the platform works, looks, and runs?
 
-## Architecture & Key Optimizations
-
-### Backend (`backend/src/main/java/com/utkalcampus/backend/`)
-- **Batch DTO Mapping (`service/PostMapperService.java`):** Eliminates N+1 queries across feeds, threads, profiles, and comments using `JOIN FETCH` author queries and grouped `IN` count/membership queries (`PostLikeRepository`, `CommentRepository`, `CommentLikeRepository`, `CommentBookmarkRepository`, `PostRepository`).
-- **Database Schema & Indexes (`entity/Post.java`):**
-  - Opaque 12-char `publicId` on posts and comments, plus `thread_id`, `parent_post_id`, and `thread_position` for X/Twitter-style threads.
-  - Composite indexes: `idx_posts_visibility_category`, `idx_posts_created_at`, `idx_posts_thread_id`, `idx_posts_author_created`.
-- **Character Limits & Validation (`controller/PostController.java`):**
-  - Newline-inclusive character limits (`600` for Posts/threads, `1200` for Announcements & Lost & Found, `200` for titles) with `3+` consecutive newline collapsing (`\n{3,}` → `\n\n`).
-  - Thread endpoints: `POST /api/posts/thread` and `GET /api/posts/{postId}/thread` (supporting both numeric `id` and opaque `publicId`).
-- **OG Image System (`controller/OgController.java`, `service/OgImageRenderer.java`):**
-  - Consolidated to 3 borderless, minimalist templates (`default.png`, `profile/<handle>.png`, `post/<idOrPublicId>.png`) with in-memory caching for `default.png` and strict `PostVisibility.GLOBAL` fallback.
-
-### Frontend (`frontend/src/`)
-- **Route Code-Splitting (`App.jsx`):** Secondary, composer, profile-edit, settings, and auth routes are lazy-loaded via `React.lazy()` + `<Suspense>`.
-- **Shared Modules:**
-  - `components/InlineAuthorRow.jsx`: `Display Name · @username · 1d` inline truncation for feed cards and comments.
-  - `components/FormattingToolbar.jsx`: Shared Bold/Italic/Underline, Solar list icons, media upload, `+ Add to thread`, and circular character-limit ring.
-  - `utils/renderSafeMarkdown.jsx` & `index.css`: Inter + JetBrains Mono typography, `line-height: 1.5`, distinct `\n\n` paragraph spacing, and `3+` newline collapsing.
-  - `utils/contentLimits.js`: Shared per-category character limits.
-- **Unified Detail View (`pages/PostDetail.jsx`):** Serves both `/posts/:postId` and `/announcements/:id` with stacked `@username` headers, full-width bodies, connected X/Threads.net-style thread segments, and per-segment comments/replies.
-
-## Documentation
-
-| Looking for... | Open |
-|---|---|
-| Folder structure, routing & `publicId` | [docs/architecture.md](docs/architecture.md) |
-| UI aesthetic, Solar Icons & mobile rules | [docs/design-system.md](docs/design-system.md) |
-| Schema, indexes & RLS policies | [docs/database-and-rls.md](docs/database-and-rls.md) |
-| RBAC, sanitization & privacy rules | [docs/security-and-rbac.md](docs/security-and-rbac.md) |
-| Backend endpoints & payloads | [docs/api-reference.md](docs/api-reference.md) |
-| Environment setup & deployment | [docs/deployment.md](docs/deployment.md) |
+- [How It Works](docs/architecture.md) — Overview of the app structure, user flows, and core design.
+- [Setup & Deployment](docs/deployment.md) — Local setup, configuration, and running Utkal Campus.
+- [Design, Branding & Theme](docs/design-system.md) — Visual style, icons, light and dark mode, and layout guidelines.
+- [Security & Privacy](docs/security-and-rbac.md) — How accounts, access, and shared files are kept safe.
+- [Database & Access Rules](docs/database-and-rls.md) — Data layout and privacy rules behind the scenes.
+- [Endpoints Reference](docs/api-reference.md) — Complete reference for how the app communicates.

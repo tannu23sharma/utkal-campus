@@ -1,7 +1,8 @@
 # Security & RBAC
 
 ## Ownership & Access Control
-- **RBAC:** Centralized in `backend/src/main/java/com/utkalcampus/backend/security/RbacPolicy.java` (`assertCanEditProfile`, `assertCanModerateContent`).
-- **Profile Isolation:** `isOwnProfile` hides Edit Profile, Settings, and Photo/Cover edit controls on other users' profiles; backend mutations derive the actor strictly from `Authentication`.
-- **Input Sanitization:** `InputSanitizer.java` strips HTML tags, control chars, and zero-width Unicode exploits, and restricts URLs to `https://`, `/uploads/`, or `http://localhost`.
-- **Privacy:** Email IDs are never returned in `UserProfileResponse` or rendered on any profile page.
+- **RBAC:** Centralized in `src/lib/rbac.ts` (`assertCanEditProfile`, `assertCanModerateContent`, `assertCanViewPost`, `assertAdmin`).
+- **Proxy Auth Guard:** Enforced in `src/proxy.ts` for protected `/api/**` routes, setting `X-Content-Type-Options: nosniff`.
+- **Profile Isolation:** `isOwnProfile` hides Edit Profile, Settings, and Photo/Cover edit controls on other users' profiles; server mutations derive the actor strictly from the verified JWT.
+- **Input Sanitization:** `src/lib/validation.ts` enforces newline-inclusive limits (`600` for posts/threads, `1200` for announcements & lost-and-found, `200` for titles), collapses `\n{3,}` to `\n\n`, strips HTML/control chars, and restricts URLs.
+- **Privacy:** Email IDs are never returned in public profile responses or rendered on any profile page.
