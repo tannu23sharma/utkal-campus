@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
-import { notifyUser, resolvePost } from '@/lib/postService';
+import { reconcilePostLikeNotification } from '@/lib/notifications';
+import { resolvePost } from '@/lib/postService';
 import { assertCanViewPost } from '@/lib/rbac';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
@@ -36,14 +37,9 @@ export async function POST(
           { onConflict: 'post_id,user_id', ignoreDuplicates: true }
         );
       liked = true;
-      await notifyUser(
-        Number(post.author_id),
-        currentUser,
-        ' liked your post ',
-        Number(post.id),
-        post.title
-      );
     }
+
+    await reconcilePostLikeNotification(post, liked);
 
     const { count } = await supabase
       .from('post_likes')

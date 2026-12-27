@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
+import { notifyMentions } from '@/lib/notifications';
 import { toPostDtos } from '@/lib/postMapper';
 import type { PostRow } from '@/lib/postMapper';
 import { POST_SELECT } from '@/lib/postService';
@@ -200,11 +201,12 @@ export async function POST(req: NextRequest) {
     if (!VALID_CATEGORIES.has(category) || !VALID_VISIBILITIES.has(visibility)) {
       throw new ApiError(400, 'VALIDATION_FAILED');
     }
-    if (category === 'ANNOUNCEMENT' && currentUser.role !== 'ADMIN') {
-      throw new ApiError(403, 'ACCESS_DENIED');
-    }
 
-    validatePostInput(title, content, category);
+    const storedTitle =
+      category === 'ANNOUNCEMENT' || category === 'LOST_AND_FOUND'
+        ? title.trim()
+        : '';
+    validatePostInput(storedTitle, content, category);
 
     let targetDepartment: string | null = null;
     let targetCourseId: number | null = null;
@@ -294,7 +296,7 @@ export async function POST(req: NextRequest) {
       .insert({
         public_id: generatePublicId(),
         author_id: currentUser.id,
-        title: title.trim(),
+        title: storedTitle,
         content: normalizeContentForStorage(content),
         category,
         visibility,
@@ -329,6 +331,14 @@ export async function POST(req: NextRequest) {
         throw new ApiError(500, 'UNKNOWN');
       }
     }
+
+    await notifyMentions({
+      content: `${storedTitle} ${content}`,
+      actor: currentUser,
+      postId: postIdNum,
+      postCategory: category,
+      commentId: null,
+    });
 
     const dto = (
       await toPostDtos([data as unknown as PostRow], currentUser)

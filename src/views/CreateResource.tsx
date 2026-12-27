@@ -47,6 +47,7 @@ export default function CreateResource({
   const [preparedFile, setPreparedFile] = useState<File | null>(null);
   const [isPreparingFile, setIsPreparingFile] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -62,6 +63,7 @@ export default function CreateResource({
       setPreparedFile(null);
       setIsPreparingFile(false);
       setPreviewUrl('');
+      setPreviewFile(null);
       setPageCount(null);
       return;
     }
@@ -71,6 +73,7 @@ export default function CreateResource({
     setIsPreparingFile(true);
     setPreparedFile(null);
     setPreviewUrl('');
+    setPreviewFile(null);
     setPageCount(null);
 
     (async () => {
@@ -89,6 +92,7 @@ export default function CreateResource({
           objectUrl = URL.createObjectURL(target);
           if (!cancelled) {
             setPreviewUrl(objectUrl);
+            setPreviewFile(target);
             setPageCount(null);
           }
         } else if (isPdf) {
@@ -115,11 +119,20 @@ export default function CreateResource({
                 .promise;
               if (!cancelled) {
                 setPreviewUrl(canvas.toDataURL('image/png'));
+                const blob = await new Promise<Blob | null>((resolve) =>
+                  canvas.toBlob(resolve, 'image/png')
+                );
+                if (blob && !cancelled) {
+                  setPreviewFile(
+                    new File([blob], 'page1.png', { type: 'image/png' })
+                  );
+                }
               }
             }
           } catch {
             if (!cancelled) {
               setPreviewUrl('');
+              setPreviewFile(null);
               setPageCount(null);
             }
           }
@@ -165,6 +178,12 @@ export default function CreateResource({
     try {
       const formData = new FormData();
       formData.append('file', preparedFile);
+      if (previewFile) {
+        formData.append('previewImage', previewFile);
+      }
+      if (pageCount && pageCount > 0) {
+        formData.append('pageCount', String(pageCount));
+      }
       formData.append('title', title.trim());
       formData.append('courseId', String(courseId));
       formData.append('subjectName', subjectName.trim());

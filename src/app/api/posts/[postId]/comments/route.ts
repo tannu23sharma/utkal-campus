@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
+import { notifyCommentOrReply, notifyMentions } from '@/lib/notifications';
 import { toCommentTree } from '@/lib/postMapper';
 import type { CommentRow, MediaAttachmentDto } from '@/lib/postMapper';
-import { notifyUser, resolvePost } from '@/lib/postService';
+import { resolvePost } from '@/lib/postService';
 import { assertCanViewPost } from '@/lib/rbac';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { generatePublicId } from '@/lib/validation';
@@ -123,18 +124,25 @@ export async function POST(
       throw new ApiError(500, 'UNKNOWN');
     }
 
-    const action = replyToName
-      ? ' replied to your comment on '
-      : ' commented on your post ';
-    await notifyUser(
-      notifyRecipientId,
-      currentUser,
-      action,
-      Number(post.id),
-      post.title
-    );
-
     const row = inserted as unknown as CommentRow;
+    const isReply = Boolean(replyToName);
+    await notifyCommentOrReply({
+      recipientId: Number(notifyRecipientId || 0),
+      actor: currentUser,
+      postId: Number(post.id),
+      postCategory: post.category,
+      commentId: Number(row.id),
+      isReply,
+    });
+    await notifyMentions({
+      content: trimmedContent,
+      actor: currentUser,
+      postId: Number(post.id),
+      postCategory: post.category,
+      commentId: Number(row.id),
+      excludeUserIds: notifyRecipientId ? [Number(notifyRecipientId)] : [],
+    });
+
     const tree = await toCommentTree(
       [{ ...row, parent_comment_id: null }],
       currentUser

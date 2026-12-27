@@ -202,7 +202,10 @@ export async function toPostDtos(
     return {
       id,
       publicId: post.public_id,
-      title: post.title,
+      title:
+        post.category === 'ANNOUNCEMENT' || post.category === 'LOST_AND_FOUND'
+          ? post.title
+          : '',
       content: post.content,
       category: post.category,
       visibility: post.visibility,

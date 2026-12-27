@@ -18,6 +18,7 @@ import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
 import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/lostFound';
 import { getApiErrorMessage } from '../utils/errorCatalog';
+import { clearFeedCache } from '../utils/feedCache';
 import PostPhotos from '../components/PostPhotos';
 
 interface ReplyTarget {
@@ -87,6 +88,8 @@ export default function PostDetail() {
     const [menuOpen, setMenuOpen] = useState(false);
     const [confirmResolveOpen, setConfirmResolveOpen] = useState(false);
     const [resolving, setResolving] = useState(false);
+    const [confirmDeletePostOpen, setConfirmDeletePostOpen] = useState(false);
+    const [deletingPost, setDeletingPost] = useState(false);
     const [openCommentMenuId, setOpenCommentMenuId] = useState<number | null>(null);
     const [pendingDeleteCommentId, setPendingDeleteCommentId] = useState<number | null>(null);
     const [deletingComment, setDeletingComment] = useState(false);
@@ -148,21 +151,52 @@ export default function PostDetail() {
         }
     };
 
+    const missingCommentToastRef = useRef<number | null>(null);
+
     useEffect(() => {
-        const match = location.hash?.match(/^#comment-(\d+)$/);
-        if (!match || comments.length === 0) return;
-        const targetId = Number(match[1]);
-        setExpandedTextIds((prev) => new Set(prev).add(targetId));
+        const searchParams = new URLSearchParams(
+            typeof window !== 'undefined' ? window.location.search : ''
+        );
+        const queryComment = searchParams.get('comment');
+        const hashMatch = location.hash?.match(/^#comment-(\d+)$/);
+        const rawTarget = hashMatch?.[1] || (queryComment && /^\d+$/.test(queryComment) ? queryComment : null);
+        if (!rawTarget || loadingComments) return;
+        const targetId = Number(rawTarget);
+        let found = false;
+        let parentToExpand: number | null = null;
         for (const c of comments) {
+            if (c.id === targetId) {
+                found = true;
+                break;
+            }
             if (c.replies?.some((r) => r.id === targetId)) {
-                setExpandedThreadIds((prev) => new Set(prev).add(c.id));
+                found = true;
+                parentToExpand = c.id;
                 break;
             }
         }
+        if (!found) {
+            if (post && missingCommentToastRef.current !== targetId) {
+                missingCommentToastRef.current = targetId;
+                toast.info('This comment is no longer available.');
+            }
+            return;
+        }
+        setExpandedTextIds((prev) => new Set(prev).add(targetId));
+        if (parentToExpand !== null) {
+            setExpandedThreadIds((prev) => new Set(prev).add(parentToExpand));
+        }
         setTimeout(() => {
-            document.getElementById(`comment-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 100);
-    }, [location.hash, comments]);
+            const el = document.getElementById(`comment-${targetId}`);
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el.classList.add('bg-indigo-50/70', 'dark:bg-indigo-950/30', 'rounded-xl', 'transition-colors');
+                setTimeout(() => {
+                    el.classList.remove('bg-indigo-50/70', 'dark:bg-indigo-950/30', 'rounded-xl');
+                }, 2200);
+            }
+        }, 120);
+    }, [location.hash, comments, loadingComments, post, toast]);
 
     useEffect(() => {
         if (!openCommentMenuId) return;
@@ -522,21 +556,134 @@ export default function PostDetail() {
         setPendingDeleteCommentId(commentId);
     };
 
+    const countCommentSubtree = (item: CommentItem): number =>
+        1 +
+        (item.replies?.reduce(
+            (sum, reply) => sum + countCommentSubtree(reply),
+            0
+        ) ?? 0);
+
+    const findRemovedCount = (list: CommentItem[], targetId: number): number => {
+        for (const item of list) {
+            if (item.id === targetId) return countCommentSubtree(item);
+            if (item.replies?.length) {
+                const nested = findRemovedCount(item.replies, targetId);
+                if (nested > 0) return nested;
+            }
+        }
+        return 1;
+    };
+
+    const removeCommentFromTree = (
+        list: CommentItem[],
+        targetId: number
+    ): CommentItem[] =>
+        list
+            .filter((item) => item.id !== targetId)
+            .map((item) =>
+                item.replies?.length
+                    ? { ...item, replies: removeCommentFromTree(item.replies, targetId) }
+                    : item
+            );
+
     const confirmDeleteComment = async () => {
         if (!pendingDeleteCommentId) return;
         setDeletingComment(true);
         try {
+            const removedCount = findRemovedCount(comments, pendingDeleteCommentId);
             await api.delete(`/posts/comments/${pendingDeleteCommentId}`);
-            setComments((prev) => prev.filter((c) => c.id !== pendingDeleteCommentId));
+            setComments((prev) => removeCommentFromTree(prev, pendingDeleteCommentId));
             setPost((prev) =>
-                prev ? { ...prev, commentCount: Math.max(0, (prev.commentCount || 1) - 1) } : prev
+                prev
+                    ? {
+                          ...prev,
+                          commentCount: Math.max(0, (prev.commentCount || 0) - removedCount),
+                      }
+                    : prev
             );
             setPendingDeleteCommentId(null);
+            toast.success('Comment deleted.');
         } catch {
             toast.error("Couldn't delete comment.");
             setPendingDeleteCommentId(null);
         } finally {
             setDeletingComment(false);
+        }
+    };
+
+    const renderCommentMenu = (item: CommentItem, label = 'Comment options') => (
+        <div
+            className="relative shrink-0"
+            onClick={(e) => e.stopPropagation()}
+        >
+            <button
+                type="button"
+                onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setOpenCommentMenuId((id) => (id === item.id ? null : item.id));
+                }}
+                aria-label={label}
+                className="w-6 h-5 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+            >
+                <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
+            </button>
+            {openCommentMenuId === item.id && (
+                <div className="absolute right-0 top-8 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
+                    {item.content && (
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                setOpenCommentMenuId(null);
+                                if (navigator.clipboard) {
+                                    await navigator.clipboard.writeText(item.content);
+                                    toast.success('Copied.');
+                                }
+                            }}
+                            className="w-full text-left px-3.5 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                            Copy text
+                        </button>
+                    )}
+                    {item.isAuthor && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setOpenCommentMenuId(null);
+                                handleDeleteComment(item.id);
+                            }}
+                            className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                            Delete comment
+                        </button>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+
+    const handleConfirmDeletePost = async () => {
+        if (!post) return;
+        const isMultiPart = threadPosts.length > 1 || (post.threadCount ?? 1) > 1;
+        const currentIdx = threadPosts.findIndex((p) => p.id === post.id);
+        const isRootSegment = isMultiPart && (currentIdx === 0 || (currentIdx === -1 && (post.threadPosition ?? 0) === 0));
+        setDeletingPost(true);
+        try {
+            await api.delete(`/posts/${post.id}`);
+            clearFeedCache();
+            setConfirmDeletePostOpen(false);
+            toast.success(
+                isRootSegment
+                    ? 'Thread deleted.'
+                    : isMultiPart
+                      ? 'Part deleted.'
+                      : 'Post deleted.'
+            );
+            goBack();
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, "Couldn't delete post."));
+        } finally {
+            setDeletingPost(false);
         }
     };
 
@@ -675,15 +822,9 @@ export default function PostDetail() {
                                                 )}
                                                 <button
                                                     type="button"
-                                                    onClick={async () => {
+                                                    onClick={() => {
                                                         setMenuOpen(false);
-                                                        try {
-                                                            await api.delete(`/posts/${post.id}`);
-                                                            toast.success('Post deleted.');
-                                                            goBack();
-                                                        } catch {
-                                                            toast.error("Couldn't delete post.");
-                                                        }
+                                                        setConfirmDeletePostOpen(true);
                                                     }}
                                                     className="w-full text-left px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                                                 >
@@ -771,7 +912,9 @@ export default function PostDetail() {
                             </div>
                         ) : (
                             <>
-                                {post.title && <h2 className="text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">{post.title}</h2>}
+                                {post.category === 'ANNOUNCEMENT' && post.title && (
+                                    <h2 className="text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">{post.title}</h2>
+                                )}
                                 {(() => {
                                     const { displayText, previewUrl } = extractUrlsAndTrim(post.content);
                                     return (
@@ -877,9 +1020,22 @@ export default function PostDetail() {
                     )}
                     </>
                     );
-                })() : null}
+                })() : (
+                    <div className="py-12 text-center space-y-3">
+                        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                            We couldn&apos;t find that post.
+                        </p>
+                        <button
+                            type="button"
+                            onClick={goBack}
+                            className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                            {backLabel}
+                        </button>
+                    </div>
+                )}
 
-                {loadingComments ? (
+                {!post && !loadingPost ? null : loadingComments ? (
                     <div className="space-y-3 pt-1">
                         {[0, 1].map((i) => (
                             <div key={i} className="py-2 space-y-2 animate-pulse">
@@ -907,7 +1063,7 @@ export default function PostDetail() {
                             </div>
                         )}
                         {comments.map((c) => (
-                            <div key={c.id} className="py-2 flex items-start gap-3">
+                            <div key={c.id} id={`comment-${c.id}`} className="py-2 flex items-start gap-3">
                                 <Avatar
                                     src={c.authorAvatarUrl}
                                     name={c.authorName}
@@ -928,54 +1084,7 @@ export default function PostDetail() {
                                         timeText={c.createdAt ? formatRelativeTime(c.createdAt) : ''}
                                         size="xs"
                                     />
-                                    <div
-                                        className="relative shrink-0"
-                                        onClick={(e) => e.stopPropagation()}
-                                    >
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                setOpenCommentMenuId((id) => (id === c.id ? null : c.id));
-                                            }}
-                                            aria-label="Comment options"
-                                            className="w-6 h-5 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
-                                        >
-                                            <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
-                                        </button>
-                                        {openCommentMenuId === c.id && (
-                                            <div className="absolute right-0 top-8 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                                                {c.content && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={async () => {
-                                                            setOpenCommentMenuId(null);
-                                                            if (navigator.clipboard) {
-                                                                await navigator.clipboard.writeText(c.content);
-                                                                toast.success('Copied.');
-                                                            }
-                                                        }}
-                                                        className="w-full text-left px-3.5 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                                    >
-                                                        Copy text
-                                                    </button>
-                                                )}
-                                                {c.isAuthor && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setOpenCommentMenuId(null);
-                                                            handleDeleteComment(c.id);
-                                                        }}
-                                                        className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                                    >
-                                                        Delete comment
-                                                    </button>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
+                                    {renderCommentMenu(c)}
                                 </div>
                                 <div className="text-sm text-slate-700 dark:text-slate-300 space-y-2">
                                     {c.replyToName && (
@@ -1145,13 +1254,16 @@ export default function PostDetail() {
                                                         }}
                                                     />
                                                     <div className="min-w-0 flex-1 space-y-1">
-                                                    <InlineAuthorRow
-                                                        name={r.authorName}
-                                                        username={r.authorUsername}
-                                                        authorId={r.authorId}
-                                                        timeText={r.createdAt ? formatRelativeTime(r.createdAt) : ''}
-                                                        size="xs"
-                                                    />
+                                                    <div className="flex items-start justify-between gap-2 min-w-0">
+                                                        <InlineAuthorRow
+                                                            name={r.authorName}
+                                                            username={r.authorUsername}
+                                                            authorId={r.authorId}
+                                                            timeText={r.createdAt ? formatRelativeTime(r.createdAt) : ''}
+                                                            size="xs"
+                                                        />
+                                                        {renderCommentMenu(r, 'Reply options')}
+                                                    </div>
                                                     <div className="text-sm text-slate-700 dark:text-slate-300 space-y-1">
                                                         {r.replyToName && (
                                                             <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mr-1.5">
@@ -1268,6 +1380,49 @@ export default function PostDetail() {
                 onCancel={() => setConfirmResolveOpen(false)}
                 onConfirm={handleConfirmResolve}
             />
+            {(() => {
+                const isMultiPart =
+                    Boolean(post) &&
+                    (threadPosts.length > 1 || (post?.threadCount ?? 1) > 1);
+                const currentIdx = post
+                    ? threadPosts.findIndex((p) => p.id === post.id)
+                    : -1;
+                const isRootSegment =
+                    isMultiPart &&
+                    (currentIdx === 0 ||
+                        (currentIdx === -1 && (post?.threadPosition ?? 0) === 0));
+                return (
+                    <ConfirmModal
+                        isOpen={confirmDeletePostOpen}
+                        title={
+                            isRootSegment
+                                ? 'Delete this thread?'
+                                : isMultiPart
+                                  ? 'Delete this part?'
+                                  : 'Delete this post?'
+                        }
+                        message={
+                            isRootSegment
+                                ? 'This removes every part of the thread and its replies.'
+                                : isMultiPart
+                                  ? 'The remaining parts of the thread will stay intact.'
+                                  : 'This action cannot be undone.'
+                        }
+                        cancelLabel="Keep"
+                        confirmLabel={
+                            isRootSegment
+                                ? 'Delete thread'
+                                : isMultiPart
+                                  ? 'Delete part'
+                                  : 'Delete post'
+                        }
+                        destructive
+                        loading={deletingPost}
+                        onCancel={() => setConfirmDeletePostOpen(false)}
+                        onConfirm={handleConfirmDeletePost}
+                    />
+                );
+            })()}
         </div>
     );
 }

@@ -22,7 +22,9 @@ declare global {
 
 export function getSupabaseUrl(): string {
   return (
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54331'
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    'http://127.0.0.1:54331'
   ).replace(/\/$/, '');
 }
 

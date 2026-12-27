@@ -251,7 +251,7 @@ export default function PostReply() {
                                     {post.createdAt ? formatRelativeTime(post.createdAt) : ''}
                                 </span>
                             </div>
-                            {post.title && (
+                            {(post.category === 'ANNOUNCEMENT' || post.category === 'LOST_AND_FOUND') && post.title && (
                                 <p className="text-sm font-medium mt-0.5">{post.title}</p>
                             )}
                             {renderSafeMarkdown(

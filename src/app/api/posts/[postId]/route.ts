@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
-import { handleApiError } from '@/lib/errors';
+import { ApiError, handleApiError } from '@/lib/errors';
 import { toPostDtos } from '@/lib/postMapper';
 import { resolvePost } from '@/lib/postService';
 import { assertCanModerateContent, assertCanViewPost } from '@/lib/rbac';
-import { resolveSignedUrls } from '@/lib/storage';
+import {
+  deleteStorageRef,
+  extractMediaJsonRefs,
+  resolveSignedUrls,
+} from '@/lib/storage';
 import { getSupabaseAdmin } from '@/lib/supabase';
+
+interface DeletePostCascadeResult {
+  deleted?: boolean;
+  deletedCount?: number;
+  isThreadCascade?: boolean;
+  mediaRefs?: string[];
+  commentMediaJson?: string[];
+}
 
 export async function GET(
   req: NextRequest,
@@ -41,9 +53,34 @@ export async function DELETE(
     assertCanModerateContent(currentUser, Number(post.author_id));
 
     const supabase = getSupabaseAdmin();
-    await supabase.from('post_likes').delete().eq('post_id', post.id);
-    await supabase.from('comments').delete().eq('post_id', post.id);
-    await supabase.from('posts').delete().eq('id', post.id);
+    const { data, error } = await supabase.rpc('delete_post_cascade', {
+      p_post_id: post.id,
+    });
+
+    if (error) {
+      throw new ApiError(500, 'UNKNOWN');
+    }
+
+    const result = (data || {}) as DeletePostCascadeResult;
+    if (!result.deleted) {
+      throw new ApiError(404, 'NOT_FOUND');
+    }
+
+    const refsToDelete = new Set<string>();
+    for (const ref of result.mediaRefs || []) {
+      if (ref) refsToDelete.add(ref);
+    }
+    for (const mediaJson of result.commentMediaJson || []) {
+      for (const ref of extractMediaJsonRefs(mediaJson)) {
+        refsToDelete.add(ref);
+      }
+    }
+
+    if (refsToDelete.size > 0) {
+      await Promise.allSettled(
+        Array.from(refsToDelete).map((ref) => deleteStorageRef(ref))
+      );
+    }
 
     return new NextResponse(null, { status: 204 });
   } catch (err) {

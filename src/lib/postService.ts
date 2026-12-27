@@ -19,19 +19,34 @@ export async function resolvePost(idOrPublicId: string): Promise<PostRow> {
   const isNumeric = /^\d+$/.test(trimmed);
   const supabase = getSupabaseAdmin();
 
-  const { data } = isNumeric
-    ? await supabase
-        .from('posts')
-        .select(POST_SELECT)
-        .eq('id', Number(trimmed))
-        .limit(1)
-        .maybeSingle()
-    : await supabase
-        .from('posts')
-        .select(POST_SELECT)
-        .eq('public_id', trimmed)
-        .limit(1)
-        .maybeSingle();
+  let data = null;
+  if (trimmed.length === 12) {
+    const byPublicId = await supabase
+      .from('posts')
+      .select(POST_SELECT)
+      .eq('public_id', trimmed)
+      .limit(1)
+      .maybeSingle();
+    data = byPublicId.data;
+  }
+  if (!data && isNumeric) {
+    const byId = await supabase
+      .from('posts')
+      .select(POST_SELECT)
+      .eq('id', Number(trimmed))
+      .limit(1)
+      .maybeSingle();
+    data = byId.data;
+  }
+  if (!data && trimmed.length !== 12) {
+    const byPublicId = await supabase
+      .from('posts')
+      .select(POST_SELECT)
+      .eq('public_id', trimmed)
+      .limit(1)
+      .maybeSingle();
+    data = byPublicId.data;
+  }
 
   if (!data) {
     throw new ApiError(404, 'NOT_FOUND');

@@ -8,20 +8,11 @@ export async function PATCH(req: NextRequest) {
     const user = await getCurrentUser(req);
     const supabase = getSupabaseAdmin();
 
-    const { data } = await supabase
+    await supabase
       .from('notifications')
-      .select('id')
+      .update({ is_read: true })
       .eq('recipient_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(20);
-
-    const ids = ((data || []) as { id: number }[]).map((n) => n.id);
-    if (ids.length > 0) {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .in('id', ids);
-    }
+      .eq('is_read', false);
 
     return NextResponse.json({ status: 'ok' });
   } catch (err) {

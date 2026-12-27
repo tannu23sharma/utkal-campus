@@ -1,4 +1,4 @@
-function parseUtcDate(dateInput: unknown): Date | null {
+export function parseUtcDate(dateInput: unknown): Date | null {
   if (!dateInput) return null;
   if (dateInput instanceof Date) {
     return Number.isNaN(dateInput.getTime()) ? null : dateInput;
