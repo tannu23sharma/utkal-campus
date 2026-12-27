@@ -1,10 +1,23 @@
+function parseUtcDate(dateInput: unknown): Date | null {
+  if (!dateInput) return null;
+  if (dateInput instanceof Date) {
+    return Number.isNaN(dateInput.getTime()) ? null : dateInput;
+  }
+  const raw = String(dateInput).trim();
+  if (!raw) return null;
+  const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T');
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  const date = new Date(hasOffset ? normalized : `${normalized}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function formatRelativeTime(dateInput: unknown): string {
-  if (!dateInput) return '';
-  const date = new Date(String(dateInput));
+  const date = parseUtcDate(dateInput);
+  if (!date) return '';
   const now = new Date();
   const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
 
-  if (diffSec < 60) return 'now';
+  if (diffSec < 60) return 'Just now';
 
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m`;
@@ -27,9 +40,8 @@ export function formatRelativeTime(dateInput: unknown): string {
 }
 
 export function formatExactDateTime(dateInput: unknown): string {
-  if (!dateInput) return '';
-  const date = new Date(String(dateInput));
-  if (Number.isNaN(date.getTime())) return '';
+  const date = parseUtcDate(dateInput);
+  if (!date) return '';
   const time = date.toLocaleTimeString([], {
     hour: 'numeric',
     minute: '2-digit',
