@@ -26,6 +26,7 @@ export interface PostRow {
   thread_id: string | null;
   parent_post_id: number | null;
   thread_position: number | null;
+  is_restricted?: boolean | null;
   created_at: string;
   users?: PostAuthorJoin | PostAuthorJoin[] | null;
 }

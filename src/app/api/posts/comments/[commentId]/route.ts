@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { logAdminAction } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
+import { notifyModeration } from '@/lib/notifications';
 import { assertCanModerateContent } from '@/lib/rbac';
 import { deleteStorageRef, extractMediaJsonRefs } from '@/lib/storage';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -68,6 +70,21 @@ export async function DELETE(
       await Promise.allSettled(
         Array.from(refsToDelete).map((ref) => deleteStorageRef(ref))
       );
+    }
+
+    if (Number(comment.author_id) !== Number(currentUser.id)) {
+      await notifyModeration({
+        recipientId: Number(comment.author_id),
+        message: 'Your comment was removed.',
+        postId: Number(comment.post_id),
+      });
+      await logAdminAction({
+        actor: currentUser,
+        action: 'DELETE_COMMENT_AS_ADMIN',
+        targetType: 'comment',
+        targetId: comment.id,
+        targetLabel: `Comment on post ${comment.post_id}`,
+      });
     }
 
     return new NextResponse(null, { status: 204 });

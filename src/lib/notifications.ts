@@ -326,3 +326,26 @@ export async function notifyMentions(params: {
     await supabase.from('notifications').insert(rows);
   }
 }
+
+export async function notifyModeration(params: {
+  recipientId: number;
+  message: string;
+  postId?: number | null;
+  commentId?: number | null;
+}): Promise<void> {
+  if (!params.recipientId) return;
+  const now = new Date().toISOString();
+  const supabase = getSupabaseAdmin();
+  await supabase.from('notifications').insert({
+    recipient_id: Number(params.recipientId),
+    type: 'GENERAL',
+    post_id: params.postId ?? null,
+    comment_id: params.commentId ?? null,
+    actor_ids: [],
+    actor_count: 1,
+    message: params.message,
+    is_read: false,
+    created_at: now,
+    updated_at: now,
+  });
+}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isEmailBanned } from '@/lib/admin';
 import {
   findUserByEmail,
   generateUniqueUsername,
@@ -25,6 +26,15 @@ export async function POST(req: NextRequest) {
 
     const supaUser = await verifySupabaseAccessToken(accessToken);
     const normalizedEmail = supaUser.email.trim().toLowerCase();
+    if (await isEmailBanned(normalizedEmail)) {
+      return NextResponse.json(
+        {
+          code: 'ACCESS_DENIED',
+          message: "This account can't sign in.",
+        },
+        { status: 403 }
+      );
+    }
     const subject = supaUser.id || normalizedEmail;
     const provider = (supaUser.app_metadata?.provider || 'supabase')
       .trim()

@@ -414,14 +414,26 @@ export default function UserProfile() {
                         </div>
                     </div>
                     {isOwnProfile && (
-                        <button
-                            onClick={() => navigate('/me/profile/edit')}
-                            aria-label="Edit Profile"
-                            title="Edit Profile"
-                            className="px-4 py-1.5 rounded-full border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
-                        >
-                            Edit Profile
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {(profile.role === 'ADMIN' || profile.role === 'MODERATOR') && (
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/admin')}
+                                    aria-label="Open Admin Dashboard"
+                                    className="px-3.5 py-1.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70 text-xs font-semibold hover:bg-indigo-100/80 dark:hover:bg-indigo-950/90 transition shrink-0"
+                                >
+                                    {profile.role === 'ADMIN' ? 'Admin' : 'Moderator'}
+                                </button>
+                            )}
+                            <button
+                                onClick={() => navigate('/me/profile/edit')}
+                                aria-label="Edit Profile"
+                                title="Edit Profile"
+                                className="px-4 py-1.5 rounded-full border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                            >
+                                Edit Profile
+                            </button>
+                        </div>
                     )}
                 </div>
 

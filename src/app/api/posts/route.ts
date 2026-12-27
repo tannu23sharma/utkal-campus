@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertCanCreateContent } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { notifyMentions } from '@/lib/notifications';
@@ -87,6 +88,9 @@ export async function GET(req: NextRequest) {
     let builder = supabase
       .from('posts')
       .select(POST_SELECT);
+    if (currentUser.role !== 'ADMIN' && currentUser.role !== 'MODERATOR') {
+      builder = builder.eq('is_restricted', false);
+    }
 
     if (visibility === 'GLOBAL' || visibility === 'UNIVERSITY') {
       builder = builder.in('visibility', ['GLOBAL', 'UNIVERSITY']);
@@ -171,6 +175,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const currentUser = await getCurrentUser(req);
+    await assertCanCreateContent(currentUser);
     const form = await req.formData();
 
     const title = String(form.get('title') || '');

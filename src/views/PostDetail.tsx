@@ -90,6 +90,15 @@ export default function PostDetail() {
     const [resolving, setResolving] = useState(false);
     const [confirmDeletePostOpen, setConfirmDeletePostOpen] = useState(false);
     const [deletingPost, setDeletingPost] = useState(false);
+    const [isSuperAdmin] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        try {
+            const raw = JSON.parse(localStorage.getItem('user') || '{}') as { role?: string };
+            return raw.role === 'ADMIN';
+        } catch {
+            return false;
+        }
+    });
     const [openCommentMenuId, setOpenCommentMenuId] = useState<number | null>(null);
     const [pendingDeleteCommentId, setPendingDeleteCommentId] = useState<number | null>(null);
     const [deletingComment, setDeletingComment] = useState(false);
@@ -657,6 +666,18 @@ export default function PostDetail() {
                             Delete comment
                         </button>
                     )}
+                    {!item.isAuthor && isSuperAdmin && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setOpenCommentMenuId(null);
+                                handleDeleteComment(item.id);
+                            }}
+                            className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                            Delete as Admin
+                        </button>
+                    )}
                 </div>
             )}
         </div>
@@ -828,7 +849,7 @@ export default function PostDetail() {
                                                     }}
                                                     className="w-full text-left px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                                                 >
-                                                    Delete Post
+                                                    Delete
                                                 </button>
                                             </>
                                         ) : (
@@ -846,6 +867,18 @@ export default function PostDetail() {
                                                 >
                                                     Copy Link
                                                 </button>
+                                                {isSuperAdmin && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setMenuOpen(false);
+                                                            setConfirmDeletePostOpen(true);
+                                                        }}
+                                                        className="w-full text-left px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                                    >
+                                                        Delete as Admin
+                                                    </button>
+                                                )}
                                                 <button
                                                     type="button"
                                                     onClick={() => {

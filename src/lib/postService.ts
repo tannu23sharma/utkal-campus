@@ -7,7 +7,7 @@ export const POST_SELECT = `
   id, public_id, author_id, title, content, category, visibility,
   department, target_course_id, issued_by, announcement_tag, lost_found_status,
   anonymous, image_url, thread_id, parent_post_id, thread_position,
-  created_at,
+  is_restricted, created_at,
   users:author_id ( username, full_name, profile_picture_url )
 `;
 

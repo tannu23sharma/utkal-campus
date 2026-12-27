@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { logAdminAction } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
+import { notifyModeration } from '@/lib/notifications';
 import { toPostDtos } from '@/lib/postMapper';
 import { resolvePost } from '@/lib/postService';
 import { assertCanModerateContent, assertCanViewPost } from '@/lib/rbac';
@@ -80,6 +82,27 @@ export async function DELETE(
       await Promise.allSettled(
         Array.from(refsToDelete).map((ref) => deleteStorageRef(ref))
       );
+    }
+
+    if (Number(post.author_id) !== Number(currentUser.id)) {
+      const target =
+        post.category === 'ANNOUNCEMENT'
+          ? 'announcement'
+          : post.category === 'LOST_AND_FOUND'
+            ? 'item'
+            : 'post';
+      await notifyModeration({
+        recipientId: Number(post.author_id),
+        message: `Your ${target} was removed.`,
+        postId: null,
+      });
+      await logAdminAction({
+        actor: currentUser,
+        action: 'DELETE_POST_AS_ADMIN',
+        targetType: 'post',
+        targetId: post.id,
+        targetLabel: post.title || post.content.slice(0, 100),
+      });
     }
 
     return new NextResponse(null, { status: 204 });
