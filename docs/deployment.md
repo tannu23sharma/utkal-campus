@@ -59,6 +59,7 @@ Set these in **Vercel Project → Settings → Environment Variables** (or `.env
 | `JWT_EXPIRATION` | No | Token lifetime in ms (default `86400000` = 24h) |
 | `APP_URL` | Yes | `https://<your-vercel-domain>` (used for canonical OG & share URLs) |
 | `GOOGLE_CLIENT_ID` | No | Google OAuth Client ID |
+| `GOOGLE_SITE_VERIFICATION` | No | Google Search Console verification token (emits `<meta name="google-site-verification">` only when set) |
 
 ---
 

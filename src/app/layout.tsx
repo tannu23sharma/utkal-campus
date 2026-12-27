@@ -2,8 +2,13 @@ import type { Metadata } from 'next';
 import AppProviders from '@/components/AppProviders';
 import './globals.css';
 
+const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || 'http://localhost:3000'),
+  ...(googleSiteVerification
+    ? { verification: { google: googleSiteVerification } }
+    : {}),
   title: 'Utkal Campus',
   description:
     'Campus announcements, discussions, shared study notes, and lost & found at Utkal University.',
