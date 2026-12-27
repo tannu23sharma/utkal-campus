@@ -220,6 +220,7 @@ interface RawActivityRow {
     id: number;
     title: string;
     content: string;
+    category: string;
     created_at: string;
     author_id: number;
     users?: { id: number; full_name: string } | { id: number; full_name: string }[] | null;
@@ -245,7 +246,7 @@ export async function getMyActivity(user: DbUser) {
     .select(
       `id, content, reply_to_name, created_at, post_id, parent_comment_id,
        users:author_id ( id, full_name ),
-       posts:post_id ( id, title, content, created_at, author_id, users:author_id ( id, full_name ) ),
+       posts:post_id ( id, title, content, category, created_at, author_id, users:author_id ( id, full_name ) ),
        parent:parent_comment_id ( id, content, created_at, author_id, users:author_id ( id, full_name ) )`
     )
     .eq('author_id', user.id)
@@ -267,7 +268,10 @@ export async function getMyActivity(user: DbUser) {
       const pu = unwrapSingle(p.users);
       item.post = {
         id: Number(p.id),
-        title: p.title,
+        title:
+          p.category === 'ANNOUNCEMENT' || p.category === 'LOST_AND_FOUND'
+            ? p.title
+            : '',
         content: p.content,
         createdAt: p.created_at,
         authorId: Number(pu?.id ?? p.author_id),

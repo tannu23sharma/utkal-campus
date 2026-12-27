@@ -40,24 +40,37 @@ export async function findPublicPost(
   const trimmed = idOrPublicId.trim();
   const isNumeric = /^\d+$/.test(trimmed);
   const supabase = getSupabaseAdmin();
+  const selectFields =
+    'id, public_id, title, category, visibility, anonymous, created_at, users:author_id ( full_name )';
 
-  const { data } = isNumeric
-    ? await supabase
-        .from('posts')
-        .select(
-          'id, public_id, title, category, visibility, anonymous, created_at, users:author_id ( full_name )'
-        )
-        .eq('id', Number(trimmed))
-        .limit(1)
-        .maybeSingle()
-    : await supabase
-        .from('posts')
-        .select(
-          'id, public_id, title, category, visibility, anonymous, created_at, users:author_id ( full_name )'
-        )
-        .eq('public_id', trimmed)
-        .limit(1)
-        .maybeSingle();
+  let data = null;
+  if (trimmed.length === 12) {
+    const byPublicId = await supabase
+      .from('posts')
+      .select(selectFields)
+      .eq('public_id', trimmed)
+      .limit(1)
+      .maybeSingle();
+    data = byPublicId.data;
+  }
+  if (!data && isNumeric) {
+    const byId = await supabase
+      .from('posts')
+      .select(selectFields)
+      .eq('id', Number(trimmed))
+      .limit(1)
+      .maybeSingle();
+    data = byId.data;
+  }
+  if (!data && trimmed.length !== 12) {
+    const byPublicId = await supabase
+      .from('posts')
+      .select(selectFields)
+      .eq('public_id', trimmed)
+      .limit(1)
+      .maybeSingle();
+    data = byPublicId.data;
+  }
 
   if (!data) return null;
   const row = data as {

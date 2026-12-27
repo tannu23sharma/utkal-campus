@@ -69,6 +69,7 @@ export default function UnifiedSearchResults({
       const isAnnouncement = p.category === 'ANNOUNCEMENT';
       const isLostFound = p.category === 'LOST_AND_FOUND';
       const score = title.includes(q) ? 2 : 1;
+      const hasHeading = isAnnouncement || isLostFound;
       items.push({
         key: `${isAnnouncement ? 'ann' : isLostFound ? 'lf' : 'post'}-${p.id}`,
         type: isAnnouncement
@@ -76,9 +77,9 @@ export default function UnifiedSearchResults({
           : isLostFound
             ? 'Lost & Found'
             : 'Post',
-        title: p.title || p.content,
+        title: hasHeading && p.title ? p.title : p.content,
         subtitle: isAnnouncement ? null : p.authorName,
-        snippet: p.title ? p.content : null,
+        snippet: hasHeading && p.title ? p.content : null,
         createdAt: p.createdAt,
         isPinned: Boolean(p.isPinned),
         to: isAnnouncement ? `/announcements/${p.id}` : `/posts/${p.id}`,

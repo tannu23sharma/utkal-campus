@@ -80,6 +80,27 @@ export async function deleteStorageRef(
   }
 }
 
+export function extractMediaJsonRefs(
+  mediaJson: string | null | undefined
+): string[] {
+  if (!mediaJson || !mediaJson.trim()) return [];
+  try {
+    const parsed = JSON.parse(mediaJson) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const refs: string[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const url = (item as { url?: unknown }).url;
+      if (typeof url === 'string' && parseStorageRef(url)) {
+        refs.push(url);
+      }
+    }
+    return refs;
+  } catch {
+    return [];
+  }
+}
+
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 
 function normalizeSignedPath(rawSignedUrl: string): string {
