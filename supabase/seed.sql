@@ -93,30 +93,27 @@ INSERT INTO courses (id, code, name, short_name, department_id, programme_type, 
 
 -- 1. Users (password for dev accounts: "Password123!")
 INSERT INTO users (
-    id, campus_id, username, email, password, password_login_enabled,
-    email_verified, full_name, bio, department_id, course_id,
+    id, campus_id, username, email,
+    full_name, bio, department_id, course_id,
     starting_year, passing_out_year, profile_completed, role, created_at
 ) VALUES
 (
     1, 'UTK-2024-001', 'biranchikulesika', 'biranchikulesika@gmail.com',
-    '$2a$10$eub9dZs8iujsaBtG2oPMeezMKrzhUal4ZxIBhhPDdsA8Wjd0mN2/i',
-    true, true, 'Biranchi Kulesika',
+    'Biranchi Kulesika',
     'IMCA student at Utkal University. Building campus tools and sharing notes.',
     21, 26, 2024, 2026, true, 'ADMIN',
     now() - interval '14 days'
 ),
 (
     2, 'UTK-2024-002', 'ananyadas', 'ananya@utkal.ac.in',
-    '$2a$10$eub9dZs8iujsaBtG2oPMeezMKrzhUal4ZxIBhhPDdsA8Wjd0mN2/i',
-    true, true, 'Ananya Das',
+    'Ananya Das',
     'M.Sc. Physics student at Utkal University.',
     24, 32, 2024, 2026, true, 'STUDENT',
     now() - interval '10 days'
 ),
 (
     3, 'UTK-2023-014', 'rohanpatra', 'rohan@utkal.ac.in',
-    '$2a$10$eub9dZs8iujsaBtG2oPMeezMKrzhUal4ZxIBhhPDdsA8Wjd0mN2/i',
-    true, true, 'Rohan Patra',
+    'Rohan Patra',
     'Integrated MCA · Systems & Networks.',
     21, 26, 2023, 2028, true, 'STUDENT',
     now() - interval '7 days'

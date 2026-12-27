@@ -1,5 +1,8 @@
 import bcrypt from 'bcryptjs';
+import { eq, ilike } from 'drizzle-orm';
 import type { NextRequest } from 'next/server';
+import { courses, db, departments, users } from '@/db';
+import { isEmailBanned } from './admin';
 import { ApiError } from './errors';
 import { verifyAppJwt } from './jwt';
 import {
@@ -14,9 +17,6 @@ export interface DbUser {
   campus_id: string | null;
   username: string | null;
   email: string;
-  password: string | null;
-  password_login_enabled: boolean;
-  email_verified: boolean;
   full_name: string;
   bio: string | null;
   department_id: number | null;
@@ -33,108 +33,128 @@ export interface DbUser {
   created_at: string;
 }
 
-interface RawUserRow extends Omit<DbUser, 'department' | 'course'> {
-  departments?: { name?: string | null } | { name?: string | null }[] | null;
-  courses?: { name?: string | null } | { name?: string | null }[] | null;
-}
+const userColumns = {
+  id: users.id,
+  authUid: users.authUid,
+  campusId: users.campusId,
+  username: users.username,
+  email: users.email,
+  fullName: users.fullName,
+  bio: users.bio,
+  departmentId: users.departmentId,
+  department: departments.name,
+  courseId: users.courseId,
+  course: courses.name,
+  startingYear: users.startingYear,
+  passingOutYear: users.passingOutYear,
+  nameChangedAt: users.nameChangedAt,
+  profilePictureUrl: users.profilePictureUrl,
+  bannerImageUrl: users.bannerImageUrl,
+  profileCompleted: users.profileCompleted,
+  role: users.role,
+  createdAt: users.createdAt,
+};
 
-const USER_SELECT = `
-  id, auth_uid, campus_id, username, email, password,
-  password_login_enabled, email_verified, full_name, bio,
-  department_id, course_id, starting_year, passing_out_year,
-  name_changed_at, profile_picture_url, banner_image_url,
-  profile_completed, role, created_at,
-  departments:department_id ( name ),
-  courses:course_id ( name )
-`;
-
-function extractRelationName(
-  rel: { name?: string | null } | { name?: string | null }[] | null | undefined
-): string | null {
-  if (!rel) return null;
-  if (Array.isArray(rel)) return rel[0]?.name ?? null;
-  return rel.name ?? null;
-}
-
-function mapUserRow(row: RawUserRow | null): DbUser | null {
+function mapRow(
+  row:
+    | {
+        id: number;
+        authUid: string | null;
+        campusId: string | null;
+        username: string | null;
+        email: string;
+        fullName: string;
+        bio: string | null;
+        departmentId: number | null;
+        department: string | null;
+        courseId: number | null;
+        course: string | null;
+        startingYear: number | null;
+        passingOutYear: number | null;
+        nameChangedAt: Date | null;
+        profilePictureUrl: string | null;
+        bannerImageUrl: string | null;
+        profileCompleted: boolean;
+        role: string;
+        createdAt: Date;
+      }
+    | undefined
+): DbUser | null {
   if (!row) return null;
   return {
     id: Number(row.id),
-    auth_uid: row.auth_uid,
-    campus_id: row.campus_id,
+    auth_uid: row.authUid,
+    campus_id: row.campusId,
     username: row.username,
     email: row.email,
-    password: row.password,
-    password_login_enabled: Boolean(row.password_login_enabled),
-    email_verified: Boolean(row.email_verified),
-    full_name: row.full_name,
+    full_name: row.fullName,
     bio: row.bio,
-    department_id: row.department_id !== null ? Number(row.department_id) : null,
-    department: extractRelationName(row.departments),
-    course_id: row.course_id !== null ? Number(row.course_id) : null,
-    course: extractRelationName(row.courses),
-    starting_year: row.starting_year !== null ? Number(row.starting_year) : null,
+    department_id: row.departmentId !== null ? Number(row.departmentId) : null,
+    department: row.department,
+    course_id: row.courseId !== null ? Number(row.courseId) : null,
+    course: row.course,
+    starting_year: row.startingYear !== null ? Number(row.startingYear) : null,
     passing_out_year:
-      row.passing_out_year !== null ? Number(row.passing_out_year) : null,
-    name_changed_at: row.name_changed_at,
-    profile_picture_url: row.profile_picture_url,
-    banner_image_url: row.banner_image_url,
-    profile_completed: Boolean(row.profile_completed),
+      row.passingOutYear !== null ? Number(row.passingOutYear) : null,
+    name_changed_at: row.nameChangedAt ? row.nameChangedAt.toISOString() : null,
+    profile_picture_url: row.profilePictureUrl,
+    banner_image_url: row.bannerImageUrl,
+    profile_completed: Boolean(row.profileCompleted),
     role: row.role,
-    created_at: row.created_at,
+    created_at: row.createdAt.toISOString(),
   };
 }
 
 export async function findUserByEmail(email: string): Promise<DbUser | null> {
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from('users')
-    .select(USER_SELECT)
-    .ilike('email', email.trim())
-    .limit(1)
-    .maybeSingle();
-  return mapUserRow(data as RawUserRow | null);
+  const rows = await db
+    .select(userColumns)
+    .from(users)
+    .leftJoin(departments, eq(users.departmentId, departments.id))
+    .leftJoin(courses, eq(users.courseId, courses.id))
+    .where(ilike(users.email, email.trim()))
+    .limit(1);
+  return mapRow(rows[0]);
 }
 
 export async function findUserById(id: number): Promise<DbUser | null> {
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from('users')
-    .select(USER_SELECT)
-    .eq('id', id)
-    .limit(1)
-    .maybeSingle();
-  return mapUserRow(data as RawUserRow | null);
+  const rows = await db
+    .select(userColumns)
+    .from(users)
+    .leftJoin(departments, eq(users.departmentId, departments.id))
+    .leftJoin(courses, eq(users.courseId, courses.id))
+    .where(eq(users.id, id))
+    .limit(1);
+  return mapRow(rows[0]);
 }
 
-export async function findUserByUsername(username: string): Promise<DbUser | null> {
+export async function findUserByUsername(
+  username: string
+): Promise<DbUser | null> {
   const clean = username.startsWith('@') ? username.slice(1) : username;
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from('users')
-    .select(USER_SELECT)
-    .ilike('username', clean.trim())
-    .limit(1)
-    .maybeSingle();
-  return mapUserRow(data as RawUserRow | null);
+  const rows = await db
+    .select(userColumns)
+    .from(users)
+    .leftJoin(departments, eq(users.departmentId, departments.id))
+    .leftJoin(courses, eq(users.courseId, courses.id))
+    .where(ilike(users.username, clean.trim()))
+    .limit(1);
+  return mapRow(rows[0]);
 }
 
 export async function generateUniqueUsername(
   fullName: string | null | undefined
 ): Promise<string> {
-  const supabase = getSupabaseAdmin();
   let base = (fullName || 'student').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!base) base = 'student';
   let candidate = base;
   let suffix = 2;
   while (true) {
-    const { data } = await supabase
-      .from('users')
-      .select('id')
-      .ilike('username', candidate)
-      .limit(1)
-      .maybeSingle();
-    if (!data) return candidate;
+    const rows = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(ilike(users.username, candidate))
+      .limit(1);
+    if (rows.length === 0) return candidate;
     candidate = `${base}${suffix}`;
     suffix += 1;
   }
@@ -151,12 +171,17 @@ export function extractBearerToken(req: NextRequest): string | null {
   return cookieToken?.trim() || null;
 }
 
-export async function getOptionalUser(req: NextRequest): Promise<DbUser | null> {
+export async function getOptionalUser(
+  req: NextRequest
+): Promise<DbUser | null> {
   const token = extractBearerToken(req);
   if (!token) return null;
   const payload = await verifyAppJwt(token);
   if (!payload) return null;
-  return findUserByEmail(payload.email);
+  const user = await findUserByEmail(payload.email);
+  if (!user) return null;
+  if (await isEmailBanned(user.email)) return null;
+  return user;
 }
 
 export async function getCurrentUser(req: NextRequest): Promise<DbUser> {
@@ -171,6 +196,9 @@ export async function getCurrentUser(req: NextRequest): Promise<DbUser> {
   const user = await findUserByEmail(payload.email);
   if (!user) {
     throw new ApiError(401, 'AUTH_REQUIRED');
+  }
+  if (await isEmailBanned(user.email)) {
+    throw new ApiError(403, 'ACCESS_DENIED');
   }
   return user;
 }

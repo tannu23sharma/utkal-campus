@@ -1,10 +1,11 @@
+import { and, count, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { db, postLikes } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
 import { reconcilePostLikeNotification } from '@/lib/notifications';
 import { resolvePost } from '@/lib/postService';
 import { assertCanViewPost } from '@/lib/rbac';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function POST(
   req: NextRequest,
@@ -16,39 +17,36 @@ export async function POST(
     const post = await resolvePost(postId);
     assertCanViewPost(post, currentUser);
 
-    const supabase = getSupabaseAdmin();
-    const { data: existing } = await supabase
-      .from('post_likes')
-      .select('id')
-      .eq('post_id', post.id)
-      .eq('user_id', currentUser.id)
-      .limit(1)
-      .maybeSingle();
+    const existing = await db
+      .select({ id: postLikes.id })
+      .from(postLikes)
+      .where(
+        and(eq(postLikes.postId, post.id), eq(postLikes.userId, currentUser.id))
+      )
+      .limit(1);
 
     let liked = false;
-    if (existing?.id) {
-      await supabase.from('post_likes').delete().eq('id', existing.id);
+    if (existing[0]?.id) {
+      await db.delete(postLikes).where(eq(postLikes.id, existing[0].id));
       liked = false;
     } else {
-      await supabase
-        .from('post_likes')
-        .upsert(
-          { post_id: post.id, user_id: currentUser.id },
-          { onConflict: 'post_id,user_id', ignoreDuplicates: true }
-        );
+      await db
+        .insert(postLikes)
+        .values({ postId: post.id, userId: currentUser.id })
+        .onConflictDoNothing();
       liked = true;
     }
 
     await reconcilePostLikeNotification(post, liked);
 
-    const { count } = await supabase
-      .from('post_likes')
-      .select('id', { count: 'exact', head: true })
-      .eq('post_id', post.id);
+    const totalRows = await db
+      .select({ value: count() })
+      .from(postLikes)
+      .where(eq(postLikes.postId, post.id));
 
     return NextResponse.json({
       liked,
-      likeCount: count ?? 0,
+      likeCount: Number(totalRows[0]?.value ?? 0),
     });
   } catch (err) {
     return handleApiError(err);

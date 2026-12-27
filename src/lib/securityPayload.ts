@@ -1,34 +1,30 @@
+import { asc, eq } from 'drizzle-orm';
+import { db, userIdentities } from '@/db';
 import type { DbUser } from './auth';
-import { getSupabaseAdmin } from './supabase';
 
-export interface IdentityRow {
-  provider: string;
-  email: string | null;
-  created_at: string;
-}
-
-export function hasActivePassword(user: DbUser): boolean {
-  return Boolean(
-    user.password_login_enabled && user.password && user.password.trim().length > 0
-  );
+export function hasActivePassword(_user: DbUser): boolean {
+  void _user;
+  return false;
 }
 
 export async function buildSecurityPayload(user: DbUser) {
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from('user_identities')
-    .select('provider, email, created_at')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: true });
+  const rows = await db
+    .select({
+      provider: userIdentities.provider,
+      email: userIdentities.email,
+      createdAt: userIdentities.createdAt,
+    })
+    .from(userIdentities)
+    .where(eq(userIdentities.userId, user.id))
+    .orderBy(asc(userIdentities.createdAt));
 
-  const rows = (data || []) as IdentityRow[];
   return {
     email: user.email,
-    hasPassword: hasActivePassword(user),
+    hasPassword: false,
     identities: rows.map((i) => ({
       provider: i.provider,
       email: i.email,
-      connectedAt: i.created_at,
+      connectedAt: i.createdAt.toISOString(),
     })),
   };
 }

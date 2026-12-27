@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { db, userIdentities, users } from '@/db';
 import { isEmailBanned } from '@/lib/admin';
 import {
   findUserByEmail,
@@ -8,7 +9,6 @@ import {
 import type { DbUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { signAppJwt } from '@/lib/jwt';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function POST(req: NextRequest) {
   try {
@@ -50,66 +50,52 @@ export async function POST(req: NextRequest) {
       (meta.picture && meta.picture.trim()) ||
       null;
 
-    const supabase = getSupabaseAdmin();
     let user = await findUserByEmail(normalizedEmail);
     if (!user) {
       const username = await generateUniqueUsername(displayName);
       const authUid = /^[0-9a-f-]{36}$/i.test(subject) ? subject : null;
-      const { data: inserted, error: insertErr } = await supabase
-        .from('users')
-        .upsert(
-          {
-            auth_uid: authUid,
-            email: normalizedEmail,
-            full_name: displayName,
-            username,
-            role: 'STUDENT',
-            profile_completed: false,
-            email_verified: true,
-            password_login_enabled: false,
-            profile_picture_url: avatarUrl,
-            course_id: null,
-            department_id: null,
-            starting_year: null,
-            passing_out_year: null,
-          },
-          { onConflict: 'email' }
-        )
-        .select('id')
-        .single();
 
-      if (insertErr) {
-        throw new ApiError(500, 'UNKNOWN');
-      }
+      const inserted = await db
+        .insert(users)
+        .values({
+          authUid,
+          email: normalizedEmail,
+          fullName: displayName,
+          username,
+          role: 'STUDENT',
+          profileCompleted: false,
+          profilePictureUrl: avatarUrl,
+          courseId: null,
+          departmentId: null,
+          startingYear: null,
+          passingOutYear: null,
+        })
+        .onConflictDoNothing({ target: users.email })
+        .returning({ id: users.id });
 
-      if (inserted?.id) {
-        await supabase.from('user_identities').upsert(
-          {
-            user_id: inserted.id,
+      const userId = inserted[0]?.id;
+      if (userId) {
+        await db
+          .insert(userIdentities)
+          .values({
+            userId,
             provider,
-            provider_subject: subject,
+            providerSubject: subject,
             email: normalizedEmail,
-          },
-          { onConflict: 'user_id,provider', ignoreDuplicates: true }
-        );
+          })
+          .onConflictDoNothing();
       }
       user = await findUserByEmail(normalizedEmail);
     } else {
-      await supabase.from('user_identities').upsert(
-        {
-          user_id: user.id,
+      await db
+        .insert(userIdentities)
+        .values({
+          userId: user.id,
           provider,
-          provider_subject: subject,
+          providerSubject: subject,
           email: normalizedEmail,
-        },
-        { onConflict: 'user_id,provider', ignoreDuplicates: true }
-      );
-      if (!user.email_verified) {
-        await supabase
-          .from('users')
-          .update({ email_verified: true })
-          .eq('id', user.id);
-      }
+        })
+        .onConflictDoNothing();
     }
 
     if (!user) {

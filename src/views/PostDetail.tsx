@@ -2,6 +2,7 @@ import { useSmartBack } from '../utils/useSmartBack';
 import type { FormEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from "@/lib/navigation";
+import { useDismiss } from '../hooks/useDismiss';
 import { AltArrowDownLinearIcon, AltArrowLeftLinearIcon, AltArrowUpLinearIcon, ArrowUpLinearIcon, BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MapPointLinearIcon, MenuDotsLinearIcon, ShareLinearIcon } from '@solar-icons/react';
 import api from "@/lib/apiClient";
 import type { CommentItem, PostItem } from '@/types/campus';
@@ -86,6 +87,7 @@ export default function PostDetail() {
     const [likeCount, setLikeCount] = useState(initialPost?.likeCount ?? 0);
     const [bookmarked, setBookmarked] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
+    const postMenuRef = useDismiss<HTMLDivElement>(menuOpen, () => setMenuOpen(false), { closeOnScroll: true });
     const [confirmResolveOpen, setConfirmResolveOpen] = useState(false);
     const [resolving, setResolving] = useState(false);
     const [confirmDeletePostOpen, setConfirmDeletePostOpen] = useState(false);
@@ -816,7 +818,7 @@ export default function PostDetail() {
                                 </div>
                             </div>
 
-                            <div className="relative shrink-0">
+                            <div ref={postMenuRef} className="relative shrink-0">
                                 <button
                                     type="button"
                                     onClick={() => setMenuOpen((o) => !o)}

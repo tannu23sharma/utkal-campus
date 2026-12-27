@@ -21,14 +21,34 @@ function isPublicApiPath(pathname: string): boolean {
   );
 }
 
+function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse {
+  res.headers.set('X-Content-Type-Options', 'nosniff');
+  res.headers.set('X-Frame-Options', 'DENY');
+  res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.headers.set(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=()'
+  );
+  if (
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/settings') ||
+    pathname.startsWith('/account') ||
+    pathname.startsWith('/notifications') ||
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/register')
+  ) {
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+  return res;
+}
+
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (pathname.startsWith('/api/')) {
     if (isPublicApiPath(pathname)) {
-      const res = NextResponse.next();
-      res.headers.set('X-Content-Type-Options', 'nosniff');
-      return res;
+      return applySecurityHeaders(NextResponse.next(), pathname);
     }
 
     const authHeader = req.headers.get('authorization');
@@ -72,13 +92,11 @@ export async function proxy(req: NextRequest) {
     const res = NextResponse.next({
       request: { headers: requestHeaders },
     });
-    res.headers.set('X-Content-Type-Options', 'nosniff');
-    return res;
+    return applySecurityHeaders(res, pathname);
   }
 
   const res = NextResponse.next();
-  res.headers.set('X-Content-Type-Options', 'nosniff');
-  return res;
+  return applySecurityHeaders(res, pathname);
 }
 
 export const config = {

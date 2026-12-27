@@ -95,25 +95,3 @@ export function handleApiError(err: unknown): NextResponse {
   }
   return errorResponse(500, 'UNKNOWN');
 }
-
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-
-export function checkRateLimit(
-  key: string,
-  maxRequests: number,
-  windowMs: number
-): void {
-  const now = Date.now();
-  const entry = rateBuckets.get(key);
-  if (!entry || entry.resetAt <= now) {
-    if (rateBuckets.size > 5000) {
-      rateBuckets.clear();
-    }
-    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-    return;
-  }
-  if (entry.count >= maxRequests) {
-    throw new ApiError(429, 'RATE_LIMITED');
-  }
-  entry.count += 1;
-}

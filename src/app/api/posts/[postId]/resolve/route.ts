@@ -1,10 +1,10 @@
+import { eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { db, posts } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { toPostDtos } from '@/lib/postMapper';
-import type { PostRow } from '@/lib/postMapper';
-import { POST_SELECT, resolvePost } from '@/lib/postService';
-import { getSupabaseAdmin } from '@/lib/supabase';
+import { resolvePost } from '@/lib/postService';
 
 export async function PATCH(
   req: NextRequest,
@@ -46,17 +46,13 @@ export async function PATCH(
       if (e instanceof ApiError) throw e;
     }
 
-    const supabase = getSupabaseAdmin();
-    const { data } = await supabase
-      .from('posts')
-      .update({ lost_found_status: 'RESOLVED' })
-      .eq('id', post.id)
-      .select(POST_SELECT)
-      .single();
+    await db
+      .update(posts)
+      .set({ lostFoundStatus: 'RESOLVED' })
+      .where(eq(posts.id, post.id));
 
-    return NextResponse.json(
-      (await toPostDtos([data as unknown as PostRow], currentUser))[0]
-    );
+    const updated = await resolvePost(String(post.id));
+    return NextResponse.json((await toPostDtos([updated], currentUser))[0]);
   } catch (err) {
     return handleApiError(err);
   }

@@ -1,8 +1,9 @@
+import { and, count, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { commentLikes, comments, db } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { reconcileCommentLikeNotification } from '@/lib/notifications';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function POST(
   req: NextRequest,
@@ -16,49 +17,48 @@ export async function POST(
       throw new ApiError(404, 'NOT_FOUND');
     }
 
-    const supabase = getSupabaseAdmin();
-    const { data: exists } = await supabase
-      .from('comments')
-      .select('id')
-      .eq('id', id)
-      .limit(1)
-      .maybeSingle();
-    if (!exists) {
+    const exists = await db
+      .select({ id: comments.id })
+      .from(comments)
+      .where(eq(comments.id, id))
+      .limit(1);
+    if (exists.length === 0) {
       throw new ApiError(404, 'NOT_FOUND');
     }
 
-    const { data: existing } = await supabase
-      .from('comment_likes')
-      .select('id')
-      .eq('comment_id', id)
-      .eq('user_id', currentUser.id)
-      .limit(1)
-      .maybeSingle();
+    const existing = await db
+      .select({ id: commentLikes.id })
+      .from(commentLikes)
+      .where(
+        and(
+          eq(commentLikes.commentId, id),
+          eq(commentLikes.userId, currentUser.id)
+        )
+      )
+      .limit(1);
 
     let liked = false;
-    if (existing?.id) {
-      await supabase.from('comment_likes').delete().eq('id', existing.id);
+    if (existing[0]?.id) {
+      await db.delete(commentLikes).where(eq(commentLikes.id, existing[0].id));
       liked = false;
     } else {
-      await supabase
-        .from('comment_likes')
-        .upsert(
-          { comment_id: id, user_id: currentUser.id },
-          { onConflict: 'comment_id,user_id', ignoreDuplicates: true }
-        );
+      await db
+        .insert(commentLikes)
+        .values({ commentId: id, userId: currentUser.id })
+        .onConflictDoNothing();
       liked = true;
     }
 
     await reconcileCommentLikeNotification(id, liked);
 
-    const { count } = await supabase
-      .from('comment_likes')
-      .select('id', { count: 'exact', head: true })
-      .eq('comment_id', id);
+    const totalRows = await db
+      .select({ value: count() })
+      .from(commentLikes)
+      .where(eq(commentLikes.commentId, id));
 
     return NextResponse.json({
       liked,
-      likeCount: count ?? 0,
+      likeCount: Number(totalRows[0]?.value ?? 0),
     });
   } catch (err) {
     return handleApiError(err);

@@ -1,7 +1,8 @@
+import { eq } from 'drizzle-orm';
+import { academicResources, courses, db, users } from '@/db';
 import type { DbUser } from './auth';
 import { ApiError } from './errors';
 import { resolveSignedUrl, resolveSignedUrls } from './storage';
-import { getSupabaseAdmin } from './supabase';
 
 export interface ResourceRow {
   id: number;
@@ -21,8 +22,14 @@ export interface ResourceRow {
   page_count: number | null;
   original_file_name: string;
   created_at: string;
-  courses?: { name: string; short_name: string } | { name: string; short_name: string }[] | null;
-  users?: { full_name: string; profile_picture_url?: string | null } | { full_name: string; profile_picture_url?: string | null }[] | null;
+  courses?:
+    | { name: string; short_name: string }
+    | { name: string; short_name: string }[]
+    | null;
+  users?:
+    | { full_name: string; profile_picture_url?: string | null }
+    | { full_name: string; profile_picture_url?: string | null }[]
+    | null;
 }
 
 export const RESOURCE_SELECT = `
@@ -36,7 +43,83 @@ export const RESOURCE_SELECT = `
 
 function unwrap<T>(rel: T | T[] | null | undefined): T | null {
   if (!rel) return null;
-  return Array.isArray(rel) ? rel[0] ?? null : rel;
+  return Array.isArray(rel) ? (rel[0] ?? null) : rel;
+}
+
+export const resourceSelectColumns = {
+  id: academicResources.id,
+  publicId: academicResources.publicId,
+  uploadedById: academicResources.uploadedById,
+  courseId: academicResources.courseId,
+  courseShortSlug: academicResources.courseShortSlug,
+  title: academicResources.title,
+  subjectName: academicResources.subjectName,
+  subjectSlug: academicResources.subjectSlug,
+  semester: academicResources.semester,
+  academicYear: academicResources.academicYear,
+  yearSlug: academicResources.yearSlug,
+  type: academicResources.type,
+  fileUrl: academicResources.fileUrl,
+  previewImageUrl: academicResources.previewImageUrl,
+  pageCount: academicResources.pageCount,
+  originalFileName: academicResources.originalFileName,
+  createdAt: academicResources.createdAt,
+  courseName: courses.name,
+  courseShortName: courses.shortName,
+  uploaderName: users.fullName,
+  uploaderAvatar: users.profilePictureUrl,
+};
+
+export function mapDrizzleResourceRow(row: {
+  id: number;
+  publicId: string | null;
+  uploadedById: number;
+  courseId: number;
+  courseShortSlug: string;
+  title: string;
+  subjectName: string;
+  subjectSlug: string;
+  semester: number;
+  academicYear: string | null;
+  yearSlug: string;
+  type: string;
+  fileUrl: string;
+  previewImageUrl: string | null;
+  pageCount: number | null;
+  originalFileName: string;
+  createdAt: Date;
+  courseName: string | null;
+  courseShortName: string | null;
+  uploaderName: string | null;
+  uploaderAvatar: string | null;
+}): ResourceRow {
+  return {
+    id: Number(row.id),
+    public_id: row.publicId,
+    uploaded_by_id: Number(row.uploadedById),
+    course_id: Number(row.courseId),
+    course_short_slug: row.courseShortSlug,
+    title: row.title,
+    subject_name: row.subjectName,
+    subject_slug: row.subjectSlug,
+    semester: Number(row.semester),
+    academic_year: row.academicYear,
+    year_slug: row.yearSlug,
+    type: row.type,
+    file_url: row.fileUrl,
+    preview_image_url: row.previewImageUrl,
+    page_count: row.pageCount !== null ? Number(row.pageCount) : null,
+    original_file_name: row.originalFileName,
+    created_at: row.createdAt.toISOString(),
+    courses: {
+      name: row.courseName ?? '',
+      short_name: row.courseShortName ?? '',
+    },
+    users: {
+      full_name: row.uploaderName ?? 'Utkal Student',
+      profile_picture_url: row.uploaderAvatar ?? null,
+    },
+  };
 }
 
 export async function resolveResource(
@@ -47,41 +130,37 @@ export async function resolveResource(
   }
   const trimmed = idOrPublicId.trim();
   const isNumeric = /^\d+$/.test(trimmed);
-  const supabase = getSupabaseAdmin();
 
-  let data = null;
-  if (trimmed.length === 12) {
-    const byPublicId = await supabase
-      .from('academic_resources')
-      .select(RESOURCE_SELECT)
-      .eq('public_id', trimmed)
-      .limit(1)
-      .maybeSingle();
-    data = byPublicId.data;
-  }
-  if (!data && isNumeric) {
-    const byId = await supabase
-      .from('academic_resources')
-      .select(RESOURCE_SELECT)
-      .eq('id', Number(trimmed))
-      .limit(1)
-      .maybeSingle();
-    data = byId.data;
-  }
-  if (!data && trimmed.length !== 12) {
-    const byPublicId = await supabase
-      .from('academic_resources')
-      .select(RESOURCE_SELECT)
-      .eq('public_id', trimmed)
-      .limit(1)
-      .maybeSingle();
-    data = byPublicId.data;
-  }
+  const queryByPublicId = async () => {
+    const rows = await db
+      .select(resourceSelectColumns)
+      .from(academicResources)
+      .leftJoin(courses, eq(academicResources.courseId, courses.id))
+      .leftJoin(users, eq(academicResources.uploadedById, users.id))
+      .where(eq(academicResources.publicId, trimmed))
+      .limit(1);
+    return rows[0];
+  };
 
-  if (!data) {
+  const queryById = async () => {
+    const rows = await db
+      .select(resourceSelectColumns)
+      .from(academicResources)
+      .leftJoin(courses, eq(academicResources.courseId, courses.id))
+      .leftJoin(users, eq(academicResources.uploadedById, users.id))
+      .where(eq(academicResources.id, Number(trimmed)))
+      .limit(1);
+    return rows[0];
+  };
+
+  let row = trimmed.length === 12 ? await queryByPublicId() : undefined;
+  if (!row && isNumeric) row = await queryById();
+  if (!row && trimmed.length !== 12) row = await queryByPublicId();
+
+  if (!row) {
     throw new ApiError(404, 'NOT_FOUND');
   }
-  return data as unknown as ResourceRow;
+  return mapDrizzleResourceRow(row);
 }
 
 function formatResourceDto(

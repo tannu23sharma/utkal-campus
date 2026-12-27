@@ -1,41 +1,35 @@
+import { asc, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
-import { ApiError, handleApiError } from '@/lib/errors';
-import { getSupabaseAdmin } from '@/lib/supabase';
-
-interface DepartmentRow {
-  id: number;
-  code: string;
-  name: string;
-  faculty: string;
-}
+import { db, departments } from '@/db';
+import { handleApiError } from '@/lib/errors';
 
 export async function GET() {
   try {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('departments')
-      .select('id, code, name, faculty')
-      .eq('is_active', true)
-      .order('id', { ascending: true });
-
-    if (error) {
-      throw new ApiError(500, 'UNKNOWN');
-    }
+    const data = await db
+      .select({
+        id: departments.id,
+        code: departments.code,
+        name: departments.name,
+        faculty: departments.faculty,
+      })
+      .from(departments)
+      .where(eq(departments.isActive, true))
+      .orderBy(asc(departments.id));
 
     const grouped = new Map<
       string,
       { id: number; code: string; name: string }[]
     >();
-    for (const dept of (data || []) as DepartmentRow[]) {
+    for (const dept of data) {
       const list = grouped.get(dept.faculty) || [];
       list.push({ id: Number(dept.id), code: dept.code, name: dept.name });
       grouped.set(dept.faculty, list);
     }
 
     return NextResponse.json(
-      Array.from(grouped.entries()).map(([faculty, departments]) => ({
+      Array.from(grouped.entries()).map(([faculty, list]) => ({
         faculty,
-        departments,
+        departments: list,
       }))
     );
   } catch (err) {

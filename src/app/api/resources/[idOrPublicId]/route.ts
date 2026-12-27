@@ -1,10 +1,11 @@
+import { eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
+import { academicResources, db } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
 import { assertCanModerateContent } from '@/lib/rbac';
 import { resolveResource, toResourceResponse } from '@/lib/resourceService';
 import { deleteStorageRef } from '@/lib/storage';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function GET(
   req: NextRequest,
@@ -34,8 +35,9 @@ export async function DELETE(
       deleteStorageRef(resource.file_url),
       deleteStorageRef(resource.preview_image_url),
     ]);
-    const supabase = getSupabaseAdmin();
-    await supabase.from('academic_resources').delete().eq('id', resource.id);
+    await db
+      .delete(academicResources)
+      .where(eq(academicResources.id, resource.id));
 
     return new NextResponse(null, { status: 204 });
   } catch (err) {

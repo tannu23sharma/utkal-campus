@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { db, siteControls } from '@/db';
 import { isPostingPaused, logAdminAction } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { handleApiError } from '@/lib/errors';
 import { assertAdmin } from '@/lib/rbac';
-import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,15 +20,26 @@ export async function PATCH(req: NextRequest) {
   try {
     const actor = await getCurrentUser(req);
     assertAdmin(actor);
-    const body = (await req.json()) as { pausePosting?: boolean; reason?: string };
+    const body = (await req.json()) as {
+      pausePosting?: boolean;
+      reason?: string;
+    };
     const nextValue = Boolean(body?.pausePosting);
 
-    const supabase = getSupabaseAdmin();
-    await supabase.from('site_controls').upsert({
-      key: 'pause_posting',
-      value: nextValue,
-      updated_at: new Date().toISOString(),
-    });
+    await db
+      .insert(siteControls)
+      .values({
+        key: 'pause_posting',
+        value: nextValue,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: siteControls.key,
+        set: {
+          value: nextValue,
+          updatedAt: new Date(),
+        },
+      });
 
     await logAdminAction({
       actor,

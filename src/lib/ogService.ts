@@ -1,4 +1,5 @@
-import { getSupabaseAdmin } from './supabase';
+import { eq, ilike } from 'drizzle-orm';
+import { courses, db, departments, posts, users } from '@/db';
 
 const DEFAULT_TITLE = 'Utkal Campus';
 const DEFAULT_DESC =
@@ -28,74 +29,61 @@ export interface OgProfileRow {
   department_name: string | null;
 }
 
-function unwrapRel<T>(val: T | T[] | null | undefined): T | null {
-  if (!val) return null;
-  return Array.isArray(val) ? val[0] ?? null : val;
-}
-
 export async function findPublicPost(
   idOrPublicId: string
 ): Promise<OgPostRow | null> {
   if (!idOrPublicId || !idOrPublicId.trim()) return null;
   const trimmed = idOrPublicId.trim();
   const isNumeric = /^\d+$/.test(trimmed);
-  const supabase = getSupabaseAdmin();
-  const selectFields =
-    'id, public_id, title, category, visibility, anonymous, created_at, users:author_id ( full_name )';
 
-  let data = null;
-  if (trimmed.length === 12) {
-    const byPublicId = await supabase
-      .from('posts')
-      .select(selectFields)
-      .eq('public_id', trimmed)
-      .limit(1)
-      .maybeSingle();
-    data = byPublicId.data;
-  }
-  if (!data && isNumeric) {
-    const byId = await supabase
-      .from('posts')
-      .select(selectFields)
-      .eq('id', Number(trimmed))
-      .limit(1)
-      .maybeSingle();
-    data = byId.data;
-  }
-  if (!data && trimmed.length !== 12) {
-    const byPublicId = await supabase
-      .from('posts')
-      .select(selectFields)
-      .eq('public_id', trimmed)
-      .limit(1)
-      .maybeSingle();
-    data = byPublicId.data;
-  }
-
-  if (!data) return null;
-  const row = data as {
-    id: number;
-    public_id: string | null;
-    title: string;
-    category: string;
-    visibility: string;
-    anonymous: boolean;
-    created_at: string;
-    users?: { full_name?: string | null } | { full_name?: string | null }[] | null;
+  const cols = {
+    id: posts.id,
+    publicId: posts.publicId,
+    title: posts.title,
+    category: posts.category,
+    visibility: posts.visibility,
+    anonymous: posts.anonymous,
+    createdAt: posts.createdAt,
+    authorName: users.fullName,
   };
-  if (row.visibility !== 'GLOBAL' || row.anonymous) {
+
+  const byPublicId = async () => {
+    const rows = await db
+      .select(cols)
+      .from(posts)
+      .leftJoin(users, eq(posts.authorId, users.id))
+      .where(eq(posts.publicId, trimmed))
+      .limit(1);
+    return rows[0];
+  };
+
+  const byId = async () => {
+    const rows = await db
+      .select(cols)
+      .from(posts)
+      .leftJoin(users, eq(posts.authorId, users.id))
+      .where(eq(posts.id, Number(trimmed)))
+      .limit(1);
+    return rows[0];
+  };
+
+  let row = trimmed.length === 12 ? await byPublicId() : undefined;
+  if (!row && isNumeric) row = await byId();
+  if (!row && trimmed.length !== 12) row = await byPublicId();
+
+  if (!row || row.visibility !== 'GLOBAL' || row.anonymous) {
     return null;
   }
-  const author = unwrapRel(row.users);
+
   return {
     id: Number(row.id),
-    public_id: row.public_id,
+    public_id: row.publicId,
     title: row.title,
     category: row.category,
     visibility: row.visibility,
     anonymous: Boolean(row.anonymous),
-    created_at: row.created_at,
-    author_name: author?.full_name ?? null,
+    created_at: row.createdAt.toISOString(),
+    author_name: row.authorName ?? null,
   };
 }
 
@@ -104,31 +92,29 @@ export async function findPublicProfile(
 ): Promise<OgProfileRow | null> {
   if (!username || !username.trim()) return null;
   const clean = username.startsWith('@') ? username.slice(1) : username;
-  const supabase = getSupabaseAdmin();
 
-  const { data } = await supabase
-    .from('users')
-    .select(
-      'username, full_name, profile_picture_url, courses:course_id ( name ), departments:department_id ( name )'
-    )
-    .ilike('username', clean.trim())
-    .limit(1)
-    .maybeSingle();
+  const rows = await db
+    .select({
+      username: users.username,
+      fullName: users.fullName,
+      profilePictureUrl: users.profilePictureUrl,
+      courseName: courses.name,
+      departmentName: departments.name,
+    })
+    .from(users)
+    .leftJoin(courses, eq(users.courseId, courses.id))
+    .leftJoin(departments, eq(users.departmentId, departments.id))
+    .where(ilike(users.username, clean.trim()))
+    .limit(1);
 
-  if (!data) return null;
-  const row = data as {
-    username: string;
-    full_name: string;
-    profile_picture_url: string | null;
-    courses?: { name?: string | null } | { name?: string | null }[] | null;
-    departments?: { name?: string | null } | { name?: string | null }[] | null;
-  };
+  const row = rows[0];
+  if (!row || !row.username) return null;
   return {
     username: row.username,
-    full_name: row.full_name,
-    profile_picture_url: row.profile_picture_url,
-    course_name: unwrapRel(row.courses)?.name ?? null,
-    department_name: unwrapRel(row.departments)?.name ?? null,
+    full_name: row.fullName,
+    profile_picture_url: row.profilePictureUrl,
+    course_name: row.courseName ?? null,
+    department_name: row.departmentName ?? null,
   };
 }
 

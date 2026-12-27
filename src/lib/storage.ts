@@ -104,8 +104,9 @@ export function extractMediaJsonRefs(
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 
 function normalizeSignedPath(rawSignedUrl: string): string {
-  const base = getSupabaseUrl();
-  let signed = rawSignedUrl;
+  const base = getSupabaseUrl().replace(/\/$/, '');
+  let signed = rawSignedUrl.trim();
+  if (!signed) return signed;
   if (signed.startsWith(base)) {
     signed = signed.slice(base.length);
   }
@@ -167,21 +168,18 @@ export async function resolveSignedUrl(
   if (!ref || !ref.trim()) return ref ?? null;
   const parsed = parseStorageRef(ref);
   if (!parsed) return ref;
-  const signed = await createSignedUrl(
-    parsed[0],
-    parsed[1],
-    getDefaultSignedUrlTtl()
-  );
-  return signed ?? ref;
+  return createSignedUrl(parsed[0], parsed[1], getDefaultSignedUrlTtl());
 }
 
 export async function resolveSignedUrls(
   refs: Array<string | null | undefined>
 ): Promise<Array<string | null>> {
   const ttl = getDefaultSignedUrlTtl();
-  const results: Array<string | null> = refs.map((ref) =>
-    !ref || !ref.trim() ? (ref ?? null) : ref
-  );
+  const results: Array<string | null> = refs.map((ref) => {
+    if (!ref || !ref.trim()) return ref ?? null;
+    if (parseStorageRef(ref)) return null;
+    return ref;
+  });
   const byBucket = new Map<string, Map<string, number[]>>();
 
   refs.forEach((ref, idx) => {
