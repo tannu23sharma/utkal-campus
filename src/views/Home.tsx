@@ -405,7 +405,9 @@ export default function Home() {
                                         className="w-full py-3 text-left hover:bg-slate-100/70 dark:hover:bg-slate-900/70 rounded-lg px-2 transition"
                                     >
                                         <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                                            {item.title || item.content}
+                                            {(item.category === 'ANNOUNCEMENT' || item.category === 'LOST_AND_FOUND') && item.title
+                                                ? item.title
+                                                : item.content}
                                         </div>
                                         <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                                             {item.authorName}

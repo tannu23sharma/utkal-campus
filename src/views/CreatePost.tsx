@@ -98,11 +98,13 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             }
         };
     }, []);
-    const [visibility, setVisibility] = useState<string>(
-        () => mode === 'announcement' || mode === 'lost-found' ? 'DEPARTMENT' : 'GLOBAL'
-    );
     const hasCourse = Boolean(
         (currentUser as { courseId?: number | null })?.courseId || currentUser?.course
+    );
+    const [visibility, setVisibility] = useState<string>(() =>
+        (mode === 'announcement' || mode === 'lost-found') && hasCourse
+            ? 'DEPARTMENT'
+            : 'GLOBAL'
     );
     const missingCourseForDept = visibility === 'DEPARTMENT' && !hasCourse;
     const [submitting, setSubmitting] = useState(false);
@@ -324,22 +326,11 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
         setSubmitting(true);
         try {
             const markdown = tiptapToMarkdown(editor.getJSON());
-            const plainFirstLine =
-                editor
-                    .getText()
-                    .split('\n')
-                    .map((l) => l.trim())
-                    .find(Boolean) || 'Post';
-            const derivedTitle =
-                plainFirstLine.length > 80
-                    ? `${plainFirstLine.slice(0, 77)}...`
-                    : plainFirstLine;
-
             const fullTitle = isAnnouncement
                 ? heading.trim()
                 : isLostFound
                   ? `[${statusType}] ${heading.trim()}`
-                  : derivedTitle;
+                  : '';
             const rawContent = isLostFound && locationText.trim()
                 ? `${markdown ? `${markdown}\n\n` : ''}Location: ${locationText.trim()}`
                 : markdown || ' ';
@@ -349,11 +340,10 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             if (canUseThreads && threadSegments.length > 0) {
                 const segments = [
                     { title: fullTitle, content: fullContent },
-                    ...threadSegments.map((seg, idx) => {
-                        const firstLine = seg.text.split('\n').map((l) => l.trim()).find(Boolean) || `Part ${idx + 2}`;
-                        const segTitle = firstLine.length > 80 ? `${firstLine.slice(0, 77)}...` : firstLine;
-                        return { title: segTitle, content: collapseBlankLines(seg.text) };
-                    }),
+                    ...threadSegments.map((seg) => ({
+                        title: '',
+                        content: collapseBlankLines(seg.text),
+                    })),
                 ];
                 await api.post('/posts/thread', {
                     category,
@@ -438,7 +428,7 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                                             setActiveMode(opt.value);
                                             setModeMenuOpen(false);
                                             setVisibility(
-                                                opt.value === 'announcement' || opt.value === 'lost-found'
+                                                (opt.value === 'announcement' || opt.value === 'lost-found') && hasCourse
                                                     ? 'DEPARTMENT'
                                                     : 'GLOBAL'
                                             );
@@ -502,13 +492,13 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                 <>
                 {missingCourseForDept && (
                     <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 text-xs flex items-center justify-between gap-2">
-                        <span>Add your course to share with classmates.</span>
+                        <span>Add your course in your profile to post to Department.</span>
                         <button
                             type="button"
                             onClick={() => navigate('/profile/edit')}
                             className="font-semibold underline shrink-0"
                         >
-                            Add course
+                            Edit profile
                         </button>
                     </div>
                 )}

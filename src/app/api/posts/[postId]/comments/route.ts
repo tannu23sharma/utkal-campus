@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertCanCreateContent } from '@/lib/admin';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
+import { notifyCommentOrReply, notifyMentions } from '@/lib/notifications';
 import { toCommentTree } from '@/lib/postMapper';
 import type { CommentRow, MediaAttachmentDto } from '@/lib/postMapper';
-import { notifyUser, resolvePost } from '@/lib/postService';
+import { resolvePost } from '@/lib/postService';
 import { assertCanViewPost } from '@/lib/rbac';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { generatePublicId } from '@/lib/validation';
@@ -25,11 +27,15 @@ export async function GET(
     assertCanViewPost(post, currentUser);
 
     const supabase = getSupabaseAdmin();
-    const { data } = await supabase
+    let commentQuery = supabase
       .from('comments')
       .select(COMMENT_SELECT)
       .eq('post_id', post.id)
       .order('created_at', { ascending: true });
+    if (currentUser.role !== 'ADMIN' && currentUser.role !== 'MODERATOR') {
+      commentQuery = commentQuery.eq('is_restricted', false);
+    }
+    const { data } = await commentQuery;
 
     return NextResponse.json(
       await toCommentTree((data || []) as unknown as CommentRow[], currentUser)
@@ -45,6 +51,7 @@ export async function POST(
 ) {
   try {
     const currentUser = await getCurrentUser(req);
+    await assertCanCreateContent(currentUser);
     const { postId } = await context.params;
     const post = await resolvePost(postId);
     assertCanViewPost(post, currentUser);
@@ -123,18 +130,25 @@ export async function POST(
       throw new ApiError(500, 'UNKNOWN');
     }
 
-    const action = replyToName
-      ? ' replied to your comment on '
-      : ' commented on your post ';
-    await notifyUser(
-      notifyRecipientId,
-      currentUser,
-      action,
-      Number(post.id),
-      post.title
-    );
-
     const row = inserted as unknown as CommentRow;
+    const isReply = Boolean(replyToName);
+    await notifyCommentOrReply({
+      recipientId: Number(notifyRecipientId || 0),
+      actor: currentUser,
+      postId: Number(post.id),
+      postCategory: post.category,
+      commentId: Number(row.id),
+      isReply,
+    });
+    await notifyMentions({
+      content: trimmedContent,
+      actor: currentUser,
+      postId: Number(post.id),
+      postCategory: post.category,
+      commentId: Number(row.id),
+      excludeUserIds: notifyRecipientId ? [Number(notifyRecipientId)] : [],
+    });
+
     const tree = await toCommentTree(
       [{ ...row, parent_comment_id: null }],
       currentUser

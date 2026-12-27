@@ -603,7 +603,7 @@ export default function Settings() {
           </div>
         </section>
 
-        <section className="py-4">
+        <section className="py-4 space-y-3">
           <button
             type="button"
             onClick={handleLogout}
@@ -611,6 +611,22 @@ export default function Settings() {
           >
             Sign out
           </button>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 pt-1">
+            <button
+              type="button"
+              onClick={() => navigate('/privacy')}
+              className="hover:underline"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/terms')}
+              className="hover:underline"
+            >
+              Terms &amp; Conditions
+            </button>
+          </div>
         </section>
       </main>
     </div>

@@ -90,8 +90,7 @@ export async function POST(req: NextRequest) {
 
     for (let i = 0; i < body.segments.length; i++) {
       const seg = body.segments[i];
-      const segTitle =
-        seg.title && seg.title.trim() ? seg.title.trim() : 'Campus Post';
+      const segTitle = '';
       const { data, error } = await supabase
         .from('posts')
         .insert({

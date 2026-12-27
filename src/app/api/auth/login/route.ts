@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isEmailBanned } from '@/lib/admin';
 import { findUserByEmail, verifyPassword } from '@/lib/auth';
 import { checkRateLimit, handleApiError } from '@/lib/errors';
 import { signAppJwt } from '@/lib/jwt';
@@ -20,6 +21,17 @@ export async function POST(req: NextRequest) {
           error: 'Invalid email or password',
         },
         { status: 401 }
+      );
+    }
+
+    if (await isEmailBanned(normalizedEmail)) {
+      return NextResponse.json(
+        {
+          code: 'ACCESS_DENIED',
+          message: "This account can't sign in.",
+          error: "This account can't sign in.",
+        },
+        { status: 403 }
       );
     }
 

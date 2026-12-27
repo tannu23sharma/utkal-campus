@@ -26,6 +26,7 @@ export interface PostRow {
   thread_id: string | null;
   parent_post_id: number | null;
   thread_position: number | null;
+  is_restricted?: boolean | null;
   created_at: string;
   users?: PostAuthorJoin | PostAuthorJoin[] | null;
 }
@@ -202,7 +203,10 @@ export async function toPostDtos(
     return {
       id,
       publicId: post.public_id,
-      title: post.title,
+      title:
+        post.category === 'ANNOUNCEMENT' || post.category === 'LOST_AND_FOUND'
+          ? post.title
+          : '',
       content: post.content,
       category: post.category,
       visibility: post.visibility,

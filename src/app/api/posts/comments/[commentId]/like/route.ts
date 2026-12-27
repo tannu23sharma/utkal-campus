@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
+import { reconcileCommentLikeNotification } from '@/lib/notifications';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function POST(
@@ -47,6 +48,8 @@ export async function POST(
         );
       liked = true;
     }
+
+    await reconcileCommentLikeNotification(id, liked);
 
     const { count } = await supabase
       .from('comment_likes')
