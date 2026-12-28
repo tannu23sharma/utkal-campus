@@ -46,10 +46,11 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
             setLoading(true);
         }
         try {
-            const params = {
-                category: categoryFilter === 'LOST_AND_FOUND' ? 'LOST_AND_FOUND' : 'QUESTION',
-            };
-            const { data } = await api.get<PostItem[]>('/posts', { params });
+            const params =
+                categoryFilter === 'LOST_AND_FOUND'
+                    ? { category: 'LOST_AND_FOUND' }
+                    : undefined;
+            const { data } = await api.get<PostItem[]>('/posts', params ? { params } : undefined);
             const list = Array.isArray(data) ? data : [];
             const current = postsRef.current;
 
@@ -67,14 +68,11 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                 setFeedCache(cacheKey, { items: list });
                 setBufferedPosts([]);
             }
-        } catch (err: unknown) {
-            if (postsRef.current.length === 0) {
-                toast.error(getApiErrorMessage(err, "Couldn't load feed."));
-            }
+        } catch {
         } finally {
             setLoading(false);
         }
-    }, [cacheKey, categoryFilter, toast]);
+    }, [cacheKey, categoryFilter]);
 
     useEffect(() => {
         const cached = getFeedCache(cacheKey) as { items?: PostItem[] } | null;
@@ -226,9 +224,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
             {loading ? (
                 <PostListSkeleton count={4} />
             ) : posts.filter((p) => {
-                if (categoryFilter === 'LOST_AND_FOUND') {
-                    if (p.category !== 'LOST_AND_FOUND') return false;
-                } else if (p.category === 'ANNOUNCEMENT' || p.category === 'LOST_AND_FOUND') {
+                if (categoryFilter === 'LOST_AND_FOUND' && p.category !== 'LOST_AND_FOUND') {
                     return false;
                 }
                 const q = searchQuery.trim().toLowerCase();
@@ -246,9 +242,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                 <div>
                     {posts
                         .filter((p) => {
-                            if (categoryFilter === 'LOST_AND_FOUND') {
-                                if (p.category !== 'LOST_AND_FOUND') return false;
-                            } else if (p.category === 'ANNOUNCEMENT' || p.category === 'LOST_AND_FOUND') {
+                            if (categoryFilter === 'LOST_AND_FOUND' && p.category !== 'LOST_AND_FOUND') {
                                 return false;
                             }
                             const q = searchQuery.trim().toLowerCase();

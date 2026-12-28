@@ -419,7 +419,7 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                             <AltArrowDownLinearIcon className="w-3 h-3 text-slate-500 shrink-0" />
                         </button>
                         {modeMenuOpen && (
-                            <div className="absolute right-0 mt-1.5 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs">
+                            <div className="absolute right-0 top-0 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs origin-top-right menu-pop">
                                 {CREATE_MODE_OPTIONS.map((opt) => (
                                     <button
                                         key={opt.value}

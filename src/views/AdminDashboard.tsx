@@ -5,9 +5,10 @@ import { useDismiss } from '../hooks/useDismiss';
 import {
   AltArrowLeftLinearIcon,
   HamburgerMenuLinearIcon,
-  MenuDotsLinearIcon,
+  MenuDotsBoldIcon,
 } from '@solar-icons/react';
 import ConfirmModal from '@/components/ConfirmModal';
+import { ContentCardMenu, type ContentCardMenuItem } from '@/components/ContentCard';
 import { useToast } from '@/context/ToastContext';
 import api from '@/lib/apiClient';
 import { useNavigate } from '@/lib/navigation';
@@ -762,84 +763,82 @@ export default function AdminDashboard() {
                           aria-label="User actions"
                           className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800"
                         >
-                          <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
+                          <MenuDotsBoldIcon className="w-4 h-4 rotate-90" />
                         </button>
                         {userMenuOpen && (
-                          <div className="absolute right-0 mt-1 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                            {selectedUser.status === 'DISMISSED' ? (
-                              <button
-                                type="button"
-                                onClick={() => {
+                          <ContentCardMenu
+                            items={[
+                              ...(selectedUser.status === 'DISMISSED'
+                                ? [
+                                    {
+                                      id: 'restore',
+                                      label: 'Restore account',
+                                      onSelect: () => {
+                                        setUserMenuOpen(false);
+                                        setConfirmUserAction({
+                                          type: 'restore',
+                                          user: selectedUser,
+                                        });
+                                      },
+                                    },
+                                  ]
+                                : selectedUser.status === 'ACTIVE'
+                                  ? [
+                                      {
+                                        id: 'dismiss',
+                                        label: 'Dismiss / Restrict',
+                                        onSelect: () => {
+                                          setUserMenuOpen(false);
+                                          setConfirmUserAction({
+                                            type: 'dismiss',
+                                            user: selectedUser,
+                                          });
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                              ...(selectedUser.status === 'BANNED'
+                                ? [
+                                    {
+                                      id: 'unban',
+                                      label: 'Unban email',
+                                      onSelect: () => {
+                                        setUserMenuOpen(false);
+                                        setConfirmUserAction({
+                                          type: 'unban',
+                                          user: selectedUser,
+                                        });
+                                      },
+                                    },
+                                  ]
+                                : [
+                                    {
+                                      id: 'ban',
+                                      label: 'Ban email',
+                                      tone: 'danger' as const,
+                                      onSelect: () => {
+                                        setUserMenuOpen(false);
+                                        setConfirmUserAction({
+                                          type: 'ban',
+                                          user: selectedUser,
+                                        });
+                                      },
+                                    },
+                                  ]),
+                              {
+                                id: 'delete',
+                                label: 'Delete Account',
+                                tone: 'danger' as const,
+                                onSelect: () => {
                                   setUserMenuOpen(false);
                                   setConfirmUserAction({
-                                    type: 'restore',
+                                    type: 'delete',
                                     user: selectedUser,
                                   });
-                                }}
-                                className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
-                              >
-                                Restore account
-                              </button>
-                            ) : (
-                              selectedUser.status === 'ACTIVE' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setUserMenuOpen(false);
-                                    setConfirmUserAction({
-                                      type: 'dismiss',
-                                      user: selectedUser,
-                                    });
-                                  }}
-                                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                >
-                                  Dismiss / Restrict
-                                </button>
-                              )
-                            )}
-                            {selectedUser.status === 'BANNED' ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setUserMenuOpen(false);
-                                  setConfirmUserAction({
-                                    type: 'unban',
-                                    user: selectedUser,
-                                  });
-                                }}
-                                className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
-                              >
-                                Unban email
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setUserMenuOpen(false);
-                                  setConfirmUserAction({
-                                    type: 'ban',
-                                    user: selectedUser,
-                                  });
-                                }}
-                                className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                              >
-                                Ban email
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setUserMenuOpen(false);
-                                setConfirmUserAction({
-                                  type: 'delete',
-                                  user: selectedUser,
-                                });
-                              }}
-                              className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                            >
-                              Delete Account
-                            </button>
-                          </div>
+                                },
+                              },
+                            ] satisfies ContentCardMenuItem[]}
+                          />
                         )}
                       </div>
                     )}

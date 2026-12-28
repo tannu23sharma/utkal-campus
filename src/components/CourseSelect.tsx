@@ -180,7 +180,7 @@ export default function CourseSelect({
       </div>
 
       {open && query.trim() && filtered.length > 0 && (
-        <div className="absolute left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 overflow-hidden">
+        <div className="absolute left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 overflow-hidden origin-top menu-pop">
           {filtered.map((course, idx) => (
             <button
               key={course.id}

@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from "@/lib/navigation";
-import { AltArrowLeftLinearIcon, MagnifierLinearIcon, UserLinearIcon } from '@solar-icons/react';
+import {
+    AltArrowLeftLinearIcon,
+    Book2BoldIcon,
+    Book2LinearIcon,
+    BoxMinimalisticBoldIcon,
+    BoxMinimalisticLinearIcon,
+    DocumentTextBoldIcon,
+    DocumentTextLinearIcon,
+    Home2BoldIcon,
+    Home2LinearIcon,
+    MagnifierBoldIcon,
+    MagnifierLinearIcon,
+    UserLinearIcon,
+} from '@solar-icons/react';
 import api from "@/lib/apiClient";
 import type { PostItem, UserProfile as UserProfileType } from '@/types/campus';
 import { clearAuthSession } from '../utils/authSession';
@@ -48,6 +61,8 @@ export default function Home() {
     const [tabsVisible, setTabsVisible] = useState(true);
     const lastScrollYRef = useRef(0);
     const rafRef = useRef<number | null>(null);
+    const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+    const [tabIndicator, setTabIndicator] = useState({ left: 0, width: 0, ready: false });
 
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -68,6 +83,26 @@ export default function Home() {
     useEffect(() => {
         setVisitedTabs((prev) => (prev[homeTab] ? prev : { ...prev, [homeTab]: true }));
     }, [homeTab]);
+    useEffect(() => {
+        const updateIndicator = () => {
+            const el = tabRefs.current[homeTab];
+            if (!el) return;
+            setTabIndicator({
+                left: el.offsetLeft,
+                width: el.offsetWidth,
+                ready: true,
+            });
+        };
+        updateIndicator();
+        const raf1 = requestAnimationFrame(updateIndicator);
+        const timer = setTimeout(updateIndicator, 220);
+        window.addEventListener('resize', updateIndicator);
+        return () => {
+            cancelAnimationFrame(raf1);
+            clearTimeout(timer);
+            window.removeEventListener('resize', updateIndicator);
+        };
+    }, [homeTab, submittedQuery]);
     const [suggestions, setSuggestions] = useState<PostItem[]>([]);
     const [searchFocused, setSearchFocused] = useState(false);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -340,7 +375,17 @@ export default function Home() {
                         </form>
                     ) : (
                         <>
-                    <button type="button" onClick={() => navigate('/')} aria-label="Home" className="flex items-center min-h-[40px]">
+                    <button type="button" onClick={() => navigate('/')} aria-label="Home" className="flex items-center gap-2 min-h-[40px]">
+                        <img
+                            src="/logo-light.png"
+                            alt=""
+                            className="h-5 w-auto object-contain shrink-0 dark:hidden"
+                        />
+                        <img
+                            src="/logo-dark.png"
+                            alt=""
+                            className="h-5 w-auto object-contain shrink-0 hidden dark:block"
+                        />
                         <span className="text-lg font-extrabold tracking-tight whitespace-nowrap text-slate-900 dark:text-slate-100">
                             Utkal Campus
                         </span>
@@ -434,20 +479,25 @@ export default function Home() {
                                         : '-translate-y-full opacity-0 pointer-events-none'
                                 }`}
                             >
-                            <div role="tablist" aria-label="Home sections" className="flex items-center gap-5 overflow-x-auto no-scrollbar border-b border-slate-200/50 dark:border-slate-800/50">
+                            <div role="tablist" aria-label="Home sections" className="relative flex items-center justify-between gap-4 overflow-x-auto no-scrollbar border-b border-slate-200/50 dark:border-slate-800/50">
                                 {[
-                                    ...(submittedQuery ? [{ key: 'ALL', label: 'All' }] : []),
-                                    { key: 'POSTS', label: 'Posts' },
-                                    { key: 'ANNOUNCEMENTS', label: 'Announcements' },
-                                    { key: 'RESOURCES', label: 'Resources' },
-                                    { key: 'LOST_AND_FOUND', label: 'Lost & Found' },
+                                    ...(submittedQuery ? [{ key: 'ALL', label: 'All', Icon: MagnifierLinearIcon, ActiveIcon: MagnifierBoldIcon }] : []),
+                                    { key: 'POSTS', label: 'Home', Icon: Home2LinearIcon, ActiveIcon: Home2BoldIcon },
+                                    { key: 'ANNOUNCEMENTS', label: 'Notices', Icon: DocumentTextLinearIcon, ActiveIcon: DocumentTextBoldIcon },
+                                    { key: 'LOST_AND_FOUND', label: 'Claim Desk', Icon: BoxMinimalisticLinearIcon, ActiveIcon: BoxMinimalisticBoldIcon },
+                                    { key: 'RESOURCES', label: 'Academics', Icon: Book2LinearIcon, ActiveIcon: Book2BoldIcon },
                                 ].map((t) => {
                                     const active = homeTab === t.key;
+                                    const TabIcon = active ? t.ActiveIcon : t.Icon;
                                     return (
                                         <button
                                             key={t.key}
+                                            ref={(el) => {
+                                                tabRefs.current[t.key] = el;
+                                            }}
                                             type="button"
                                             role="tab"
+                                            aria-label={t.label}
                                             aria-selected={active}
                                             onClick={() => {
                                                 if (t.key === 'ALL') {
@@ -470,16 +520,35 @@ export default function Home() {
                                                     window.history.pushState(null, '', nextRoute);
                                                 }
                                             }}
-                                            className={`min-h-[34px] pt-1 pb-1.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${
+                                            className={`min-h-[34px] pt-1 pb-2 px-1 inline-flex items-center text-sm font-semibold whitespace-nowrap transition-colors duration-300 ${
                                                 active
-                                                    ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                                                    : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                                                    ? 'text-indigo-600 dark:text-indigo-400'
+                                                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                                             }`}
                                         >
-                                            {t.label}
+                                            <TabIcon className="w-5 h-5 shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" />
+                                            <span
+                                                className={`grid transition-[grid-template-columns,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                                    active
+                                                        ? 'grid-cols-[1fr] opacity-100 ml-1.5'
+                                                        : 'grid-cols-[0fr] opacity-0 ml-0'
+                                                }`}
+                                            >
+                                                <span className="overflow-hidden">{t.label}</span>
+                                            </span>
                                         </button>
                                     );
                                 })}
+                                {tabIndicator.ready && (
+                                    <span
+                                        aria-hidden="true"
+                                        style={{
+                                            width: tabIndicator.width,
+                                            transform: `translateX(${tabIndicator.left}px)`,
+                                        }}
+                                        className="pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400 transition-[transform,width] duration-250 ease-out"
+                                    />
+                                )}
                             </div>
                             </div>
                             {homeTab === 'ALL' && submittedQuery && (
