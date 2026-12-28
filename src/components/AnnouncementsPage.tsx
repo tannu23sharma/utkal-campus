@@ -6,6 +6,8 @@ import { formatRelativeTime } from '../utils/formatTime';
 import { AnnouncementsSkeleton } from './Skeletons';
 import ActionBar from './ActionBar';
 import UrlPreviewCard from './UrlPreviewCard';
+import PostEmbedBox from './PostEmbedBox';
+import PostPhotos from './PostPhotos';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
 import { extractUrlsAndTrim } from '../utils/extractFirstUrl';
 import { ANNOUNCEMENT_TAGS, classifyNotice } from '../utils/classifyNotice';
@@ -246,44 +248,23 @@ export default function AnnouncementsPage({ searchQuery = '' }: AnnouncementsPag
             ) : (
                 <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                     {notices.slice(0, visibleCount).map((notice) => {
-                        const { category, isPinned, scope, issuedAt } = notice.meta;
+                        const { isPinned, issuedAt } = notice.meta;
                         return (
                             <div
                                 key={notice.id}
                                 onClick={() => navigate(`/announcements/${notice.id}`, { state: { notice } })}
-                                className="block py-2.5 px-2 sm:px-3 space-y-1 hover:bg-slate-100/60 dark:hover:bg-slate-900/50 transition cursor-pointer"
+                                className="block py-2.5 px-2 sm:px-3 space-y-1.5 hover:bg-slate-100/60 dark:hover:bg-slate-900/50 transition cursor-pointer"
                             >
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                     <div className="flex items-center gap-2">
-                                        <span className="uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold">
-                                            {category}
-                                        </span>
-                                        <span>·</span>
-                                        <span>{scope}</span>
                                         {isPinned && (
-                                            <>
-                                                <span>·</span>
-                                                <span className="text-indigo-600 dark:text-indigo-400 font-medium">
-                                                    Pinned
-                                                </span>
-                                            </>
+                                            <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                                                Pinned
+                                            </span>
                                         )}
                                     </div>
                                     <time>{formatRelativeTime(issuedAt)}</time>
                                 </div>
-
-                                <h3 className="text-base font-semibold tracking-[-0.011em] text-slate-900 dark:text-slate-100 leading-snug">
-                                    {notice.title}
-                                </h3>
-
-                                {notice.meta.issuedBy && (
-                                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                                        Issued by{' '}
-                                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                            {notice.meta.issuedBy}
-                                        </span>
-                                    </p>
-                                )}
 
                                 {(() => {
                                     const { displayText, previewUrl } = extractUrlsAndTrim(notice.content);
@@ -292,6 +273,13 @@ export default function AnnouncementsPage({ searchQuery = '' }: AnnouncementsPag
                                             {displayText && renderSafeMarkdown(
                                                 displayText,
                                                 'text-slate-600 dark:text-slate-300 line-clamp-2'
+                                            )}
+                                            <PostEmbedBox post={notice} compact />
+                                            {((notice.imageUrls && notice.imageUrls.length > 0) || notice.imageUrl) && (
+                                                <PostPhotos
+                                                    images={notice.imageUrls && notice.imageUrls.length > 0 ? notice.imageUrls : [notice.imageUrl as string]}
+                                                    alt={notice.title || 'Notice attachment'}
+                                                />
                                             )}
                                             <UrlPreviewCard text={notice.content} url={previewUrl} />
                                         </>

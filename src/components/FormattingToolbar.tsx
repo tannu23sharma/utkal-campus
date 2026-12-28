@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   GalleryLinearIcon,
   ListOrderedLinearIcon,
@@ -14,6 +14,7 @@ export interface FormattingToolbarProps {
   maxChars?: number | null;
   onAddThread?: (() => void) | null;
   canAddThread?: boolean;
+  embedActions?: ReactNode;
 }
 
 export default function FormattingToolbar({
@@ -24,6 +25,7 @@ export default function FormattingToolbar({
   maxChars = null,
   onAddThread = null,
   canAddThread = false,
+  embedActions = null,
 }: FormattingToolbarProps) {
   const [, setTick] = useState(0);
 
@@ -146,6 +148,7 @@ export default function FormattingToolbar({
           >
             <GalleryLinearIcon className="w-[18px] h-[18px]" />
           </button>
+          {embedActions}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

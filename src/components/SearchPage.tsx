@@ -64,12 +64,11 @@ export default function SearchPage() {
         setPosts(sorted);
         setResources(resData as ResourceItem[]);
       }
-    } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, "Couldn't load results."));
+    } catch {
     } finally {
       setLoading(false);
     }
-  }, [query, activeTab, currentTab.category, visibility, toast]);
+  }, [query, activeTab, currentTab.category, visibility]);
 
   useEffect(() => {
     const timer = setTimeout(() => fetchResults(), 250);

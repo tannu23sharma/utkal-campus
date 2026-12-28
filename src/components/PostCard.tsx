@@ -12,8 +12,7 @@ import {
     ChatRoundDotsLinearIcon,
     HeartBoldIcon,
     HeartLinearIcon,
-    MapPointLinearIcon,
-    MenuDotsLinearIcon,
+    MenuDotsBoldIcon,
     ShareLinearIcon,
 } from '@solar-icons/react';
 import ConfirmModal from './ConfirmModal';
@@ -22,11 +21,13 @@ import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
 import { extractUrlsAndTrim } from '../utils/extractFirstUrl';
 import { readStorageJson } from '../utils/storage';
 import Avatar from './Avatar';
+import { ContentCardMenu, type ContentCardMenuItem } from './ContentCard';
 import InlineAuthorRow from './InlineAuthorRow';
 import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
 import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/lostFound';
 import PostPhotos from './PostPhotos';
+import PostEmbedBox from './PostEmbedBox';
 
 const prefetchedPostIds = new Set<number>();
 
@@ -215,51 +216,54 @@ export default function PostCard({
                             aria-label="Post actions"
                             className="w-6 h-5 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
                         >
-                            <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
+                            <MenuDotsBoldIcon className="w-4 h-4 rotate-90" />
                         </button>
                         {showMenu && (
-                            <div className="absolute right-0 top-8 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                                {post.isAuthor ? (
-                                    <>
-                                        {post.category === 'LOST_AND_FOUND' && post.lostFoundStatus !== 'RESOLVED' && onResolve && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setShowMenu(false);
-                                                    setConfirmResolveOpen(true);
-                                                }}
-                                                className="w-full text-left px-3.5 py-2 text-emerald-600 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                            >
-                                                Mark as resolved
-                                            </button>
-                                        )}
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setShowMenu(false);
-                                                onDelete();
-                                            }}
-                                            className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                        >
-                                            Delete
-                                        </button>
-                                    </>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setShowMenu(false);
-                                            const reason = window.prompt('Why are you reporting this post?');
-                                            if (reason && reason.trim()) {
-                                                toast.info('Post reported.');
-                                            }
-                                        }}
-                                        className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                    >
-                                        Report post
-                                    </button>
-                                )}
-                            </div>
+                            <ContentCardMenu
+                                items={
+                                    post.isAuthor
+                                        ? ([
+                                              ...(post.category === 'LOST_AND_FOUND' &&
+                                              post.lostFoundStatus !== 'RESOLVED' &&
+                                              onResolve
+                                                  ? [
+                                                        {
+                                                            id: 'resolve',
+                                                            label: 'Mark as resolved',
+                                                            tone: 'success' as const,
+                                                            onSelect: () => {
+                                                                setShowMenu(false);
+                                                                setConfirmResolveOpen(true);
+                                                            },
+                                                        },
+                                                    ]
+                                                  : []),
+                                              {
+                                                  id: 'delete',
+                                                  label: 'Delete',
+                                                  tone: 'danger' as const,
+                                                  onSelect: () => {
+                                                      setShowMenu(false);
+                                                      onDelete();
+                                                  },
+                                              },
+                                          ] satisfies ContentCardMenuItem[])
+                                        : ([
+                                              {
+                                                  id: 'report',
+                                                  label: 'Report post',
+                                                  tone: 'danger' as const,
+                                                  onSelect: () => {
+                                                      setShowMenu(false);
+                                                      const reason = window.prompt('Why are you reporting this post?');
+                                                      if (reason && reason.trim()) {
+                                                          toast.info('Post reported.');
+                                                      }
+                                                  },
+                                              },
+                                          ] satisfies ContentCardMenuItem[])
+                                }
+                            />
                         )}
                     </div>
                 </div>
@@ -267,24 +271,12 @@ export default function PostCard({
                 <div>
                 {lfDetails && lfStyle ? (
                     <div className="mt-1 space-y-1.5">
-                        <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 mr-2 align-middle rounded-full text-[11px] font-semibold whitespace-nowrap ${lfStyle.badge}`}>
-                                <lfStyle.Icon className="w-3.5 h-3.5 shrink-0" />
-                                <span>{lfStyle.label}</span>
-                            </span>
-                            {lfDetails.itemName}
-                        </h3>
-                        {lfDetails.location && (
-                            <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 min-w-0">
-                                <MapPointLinearIcon className="w-3.5 h-3.5 shrink-0" />
-                                <span className="truncate">{lfDetails.location}</span>
-                            </div>
-                        )}
                         {lfDetails.messageBody && (
                             <div className="line-clamp-3">
                                 {renderSafeMarkdown(lfDetails.messageBody, 'text-slate-700 dark:text-slate-300')}
                             </div>
                         )}
+                        <PostEmbedBox post={post} compact />
                     </div>
                 ) : (
                     (() => {
@@ -296,6 +288,9 @@ export default function PostCard({
                                     <div className={isOversized ? 'line-clamp-6' : ''}>
                                         {renderSafeMarkdown(displayText, 'text-slate-800 dark:text-slate-200')}
                                     </div>
+                                )}
+                                {post.category === 'ANNOUNCEMENT' && post.title && (
+                                    <PostEmbedBox post={post} compact />
                                 )}
                                 {isOversized && (
                                     <button
@@ -353,8 +348,8 @@ export default function PostCard({
                         }}
                         className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
                     >
-                        <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
-                        <span>{post.commentCount}</span>
+                        <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100 shrink-0" />
+                        <span className="tabular-nums min-w-[2ch] text-left">{post.commentCount}</span>
                     </button>
 
                     <button
@@ -373,9 +368,9 @@ export default function PostCard({
                         {post.likedByCurrentUser ? (
                             <HeartBoldIcon className="w-4 h-4" />
                         ) : (
-                            <HeartLinearIcon className="w-4 h-4" />
+                            <HeartLinearIcon className="w-4 h-4 shrink-0" />
                         )}
-                        <span>{post.likeCount}</span>
+                        <span className="tabular-nums min-w-[2ch] text-left">{post.likeCount}</span>
                     </button>
 
                     <button
@@ -395,9 +390,9 @@ export default function PostCard({
                         {bookmarked ? (
                             <BookmarkBoldIcon className="w-4 h-4" />
                         ) : (
-                            <BookmarkLinearIcon className="w-4 h-4" />
+                            <BookmarkLinearIcon className="w-4 h-4 shrink-0" />
                         )}
-                        <span>{(post.bookmarkCount || 0) + (bookmarked ? 1 : 0)}</span>
+                        <span className="tabular-nums min-w-[2ch] text-left">{(post.bookmarkCount || 0) + (bookmarked ? 1 : 0)}</span>
                     </button>
 
                     <button

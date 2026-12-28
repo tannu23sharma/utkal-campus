@@ -1,5 +1,13 @@
 import { useSmartBack } from '../utils/useSmartBack';
-import { AltArrowDownLinearIcon, CloseCircleLinearIcon } from '@solar-icons/react';
+import {
+    AltArrowDownLinearIcon,
+    BoxMinimalisticBoldIcon,
+    BoxMinimalisticLinearIcon,
+    CloseCircleLinearIcon,
+    CropLinearIcon,
+    DocumentTextBoldIcon,
+    DocumentTextLinearIcon,
+} from '@solar-icons/react';
 import type { SyntheticEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from "@/lib/navigation";
@@ -20,16 +28,12 @@ import { CONTENT_LIMITS, collapseBlankLines, countCharsWithNewlines, getMaxChars
 import { useToast } from '../context/ToastContext';
 import { compressForUpload } from '../utils/compressUpload';
 import { getApiErrorMessage } from '../utils/errorCatalog';
+import { COMPOSER_EMBEDS, type ComposerEmbedType } from '../utils/composerEmbeds';
+import { cropFileTo3x4, type CropTransform } from '../utils/cropImageTo3x4';
+import PostImageCropModal from '../components/PostImageCropModal';
 import CreateResource from './CreateResource';
 
-type CreateMode = 'post' | 'announcement' | 'resource' | 'lost-found';
-
-const CREATE_MODE_OPTIONS: { value: CreateMode; label: string; path: string }[] = [
-    { value: 'post', label: 'Post', path: '/compose?type=post' },
-    { value: 'announcement', label: 'Announcement', path: '/compose?type=announcement' },
-    { value: 'resource', label: 'Resource', path: '/compose?type=resource' },
-    { value: 'lost-found', label: 'Lost & Found', path: '/compose?type=lost-found' },
-];
+type CreateMode = 'post' | ComposerEmbedType | 'resource';
 
 const MAX_POST_IMAGES = 6;
 const MAX_POST_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -43,9 +47,11 @@ const SKIP_COMPRESS_BYTES = 10 * 1024;
 
 interface SelectedPhoto {
     id: string;
+    originalFile: File;
     previewUrl: string;
     preparedFile: File | null;
     preparing: boolean;
+    cropTransform?: CropTransform;
 }
 
 const RESOURCE_FORM_ID = 'compose-resource-form';
@@ -61,8 +67,6 @@ interface CreatePostProps {
 
 export default function CreatePost({ mode = 'post' }: CreatePostProps) {
     const [activeMode, setActiveMode] = useState<CreateMode>(mode);
-    const [modeMenuOpen, setModeMenuOpen] = useState(false);
-    const modeMenuRef = useRef<HTMLDivElement | null>(null);
     const isAnnouncement = activeMode === 'announcement';
     const isLostFound = activeMode === 'lost-found';
     const isResource = activeMode === 'resource';
@@ -87,6 +91,7 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
     const [hasText, setHasText] = useState(false);
     const [editorText, setEditorText] = useState('');
     const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
+    const [croppingPhotoId, setCroppingPhotoId] = useState<string | null>(null);
     const [draggedPhotoIdx, setDraggedPhotoIdx] = useState<number | null>(null);
     const [dragOverPhotoIdx, setDragOverPhotoIdx] = useState<number | null>(null);
     const photosRef = useRef<SelectedPhoto[]>([]);
@@ -98,8 +103,32 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             }
         };
     }, []);
+    const [liveUser, setLiveUser] = useState<Partial<UserProfile>>(() => currentUser);
+    useEffect(() => {
+        let active = true;
+        api.get<Partial<UserProfile>>('/me')
+            .then(({ data }) => {
+                if (!active || !data) return;
+                setLiveUser((prev) => {
+                    const merged = { ...prev, ...data };
+                    try {
+                        localStorage.setItem('user', JSON.stringify(merged));
+                    } catch {
+                    }
+                    return merged;
+                });
+            })
+            .catch(() => {
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
     const hasCourse = Boolean(
-        (currentUser as { courseId?: number | null })?.courseId || currentUser?.course
+        (liveUser as { courseId?: number | null })?.courseId ||
+        liveUser?.course ||
+        (liveUser as { departmentId?: number | null })?.departmentId ||
+        (liveUser as { department?: string | null })?.department
     );
     const [visibility, setVisibility] = useState<string>(() =>
         (mode === 'announcement' || mode === 'lost-found') && hasCourse
@@ -147,24 +176,6 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
     });
 
     useEffect(() => {
-        if (!modeMenuOpen) return;
-        const onPointerDown = (e: PointerEvent) => {
-            if (modeMenuRef.current && !modeMenuRef.current.contains(e.target as Node)) {
-                setModeMenuOpen(false);
-            }
-        };
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setModeMenuOpen(false);
-        };
-        document.addEventListener('pointerdown', onPointerDown);
-        window.addEventListener('keydown', onKeyDown);
-        return () => {
-            document.removeEventListener('pointerdown', onPointerDown);
-            window.removeEventListener('keydown', onKeyDown);
-        };
-    }, [modeMenuOpen]);
-
-    useEffect(() => {
         if (!editor) return;
         const placeholderExt = editor.extensionManager.extensions.find(
             (ext) => ext.name === 'placeholder'
@@ -193,8 +204,13 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
 
     useEffect(() => {
         if (!editor?.view?.dom) return;
-        editor.view.dom.style.minHeight = threadSegments.length > 0 ? '1.5rem' : '7rem';
-    }, [editor, threadSegments.length]);
+        editor.view.dom.style.minHeight =
+            threadSegments.length > 0
+                ? '1.5rem'
+                : isAnnouncement || isLostFound || photos.length > 0
+                  ? '3rem'
+                  : '7rem';
+    }, [editor, threadSegments.length, isAnnouncement, isLostFound, photos.length]);
 
     useEffect(() => {
         const targetId = pendingFocusSegIdRef.current;
@@ -253,35 +269,38 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             }
             const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             const previewUrl = URL.createObjectURL(file);
-            const skipCompress = file.size < SKIP_COMPRESS_BYTES;
             setPhotos((prev) => [
                 ...prev,
                 {
                     id,
+                    originalFile: file,
                     previewUrl,
-                    preparedFile: skipCompress ? file : null,
-                    preparing: !skipCompress,
+                    preparedFile: null,
+                    preparing: true,
                 },
             ]);
-            if (!skipCompress) {
-                compressForUpload(file)
-                    .then((compressed) => {
-                        const ready =
-                            compressed && compressed.size < file.size ? compressed : file;
-                        setPhotos((prev) =>
-                            prev.map((p) =>
-                                p.id === id ? { ...p, preparedFile: ready, preparing: false } : p
-                            )
-                        );
-                    })
-                    .catch(() => {
-                        setPhotos((prev) =>
-                            prev.map((p) =>
-                                p.id === id ? { ...p, preparedFile: file, preparing: false } : p
-                            )
-                        );
-                    });
-            }
+            cropFileTo3x4(file)
+                .then((cropped) => {
+                    const skipCompress = cropped.size < SKIP_COMPRESS_BYTES;
+                    if (skipCompress) return cropped;
+                    return compressForUpload(cropped).then((compressed) =>
+                        compressed && compressed.size < cropped.size ? compressed : cropped
+                    );
+                })
+                .then((ready) => {
+                    setPhotos((prev) =>
+                        prev.map((p) =>
+                            p.id === id ? { ...p, preparedFile: ready, preparing: false } : p
+                        )
+                    );
+                })
+                .catch(() => {
+                    setPhotos((prev) =>
+                        prev.map((p) =>
+                            p.id === id ? { ...p, preparedFile: file, preparing: false } : p
+                        )
+                    );
+                });
         }
     };
 
@@ -376,7 +395,7 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                 threadSegments.length > 0
                     ? 'Thread published.'
                     : isAnnouncement
-                      ? 'Announcement published.'
+                      ? 'Notice published.'
                       : 'Post published.'
             );
             navigate(
@@ -407,48 +426,15 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                     <CloseCircleLinearIcon className="w-5 h-5" />
                 </button>
                 <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-                    <div ref={modeMenuRef} className="relative shrink-0">
-                        <button
-                            type="button"
-                            onClick={() => setModeMenuOpen((o) => !o)}
-                            className="h-8 inline-flex items-center gap-1 px-2.5 rounded-full text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap"
-                        >
-                            <span>
-                                {CREATE_MODE_OPTIONS.find((opt) => opt.value === activeMode)?.label || 'Post'}
-                            </span>
-                            <AltArrowDownLinearIcon className="w-3 h-3 text-slate-500 shrink-0" />
-                        </button>
-                        {modeMenuOpen && (
-                            <div className="absolute right-0 mt-1.5 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs">
-                                {CREATE_MODE_OPTIONS.map((opt) => (
-                                    <button
-                                        key={opt.value}
-                                        type="button"
-                                        onClick={() => {
-                                            setActiveMode(opt.value);
-                                            setModeMenuOpen(false);
-                                            setVisibility(
-                                                (opt.value === 'announcement' || opt.value === 'lost-found') && hasCourse
-                                                    ? 'DEPARTMENT'
-                                                    : 'GLOBAL'
-                                            );
-                                            if (opt.value !== 'post') {
-                                                setThreadSegments([]);
-                                            }
-                                            window.history.replaceState(null, '', opt.path);
-                                        }}
-                                        className={`w-full text-left px-3.5 py-2 transition ${
-                                            activeMode === opt.value
-                                                ? 'font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/40'
-                                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                                        }`}
-                                    >
-                                        {opt.label}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                    {isResource ? (
+                        <span className="h-8 inline-flex items-center px-2.5 rounded-full text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                            Academics
+                        </span>
+                    ) : (
+                        <span className="h-8 inline-flex items-center px-1 text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                            New post
+                        </span>
+                    )}
                     <button
                         type="button"
                         onClick={() =>
@@ -502,77 +488,6 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                         </button>
                     </div>
                 )}
-                {isAnnouncement && (
-                    <div className="space-y-3 mb-3">
-                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                            {ANNOUNCEMENT_TAGS.map((t) => (
-                                <button
-                                    key={t.id}
-                                    type="button"
-                                    onClick={() => setAnnouncementTag(t.id)}
-                                    className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
-                                        announcementTag === t.id
-                                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                                            : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                                    }`}
-                                >
-                                    {t.label}
-                                </button>
-                            ))}
-                        </div>
-                        <FloatingInput
-                            id="ann-heading"
-                            label="Title"
-                            type="text"
-                            required
-                            value={heading}
-                            onChange={(e) => setHeading(e.target.value)}
-                        />
-                        <FloatingInput
-                            id="ann-issued-by"
-                            label="Issued by (optional)"
-                            type="text"
-                            value={issuedBy}
-                            onChange={(e) => setIssuedBy(e.target.value)}
-                        />
-                    </div>
-                )}
-
-                {isLostFound && (
-                    <div className="space-y-3 mb-3">
-                        <div className="flex items-center gap-2">
-                            {['Lost', 'Found'].map((s) => (
-                                <button
-                                    key={s}
-                                    type="button"
-                                    onClick={() => setStatusType(s)}
-                                    className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
-                                        statusType === s
-                                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                                            : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                                    }`}
-                                >
-                                    {s}
-                                </button>
-                            ))}
-                        </div>
-                        <FloatingInput
-                            id="lf-item-name"
-                            label="Item name"
-                            type="text"
-                            required
-                            value={heading}
-                            onChange={(e) => setHeading(e.target.value)}
-                        />
-                        <FloatingInput
-                            id="lf-location"
-                            label="Location (optional, e.g. Library 2nd Floor)"
-                            type="text"
-                            value={locationText}
-                            onChange={(e) => setLocationText(e.target.value)}
-                        />
-                    </div>
-                )}
                 <div className="flex flex-col">
                     <div className="flex items-stretch gap-3">
                         <div className="flex flex-col items-center shrink-0">
@@ -588,6 +503,114 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                         <div className={`min-w-0 flex-1 space-y-1.5 ${threadSegments.length > 0 ? 'pb-2' : 'pb-3'}`}>
                             <EditorContent editor={editor} />
                             <UrlPreviewCard text={editorText} debounceMs={600} />
+
+                            {isAnnouncement && (
+                                <div className="space-y-3 mt-2 rounded-2xl bg-slate-100/70 dark:bg-slate-900/60 p-3.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                                            {ANNOUNCEMENT_TAGS.filter((t) => t.id === 'GENERAL' || t.id === 'EXAM' || t.id === 'EVENT' || t.id === 'HOLIDAY').map((t) => (
+                                                <button
+                                                    key={t.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setAnnouncementTag((prev) => (prev === t.id ? 'GENERAL' : t.id))
+                                                    }
+                                                    className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
+                                                        announcementTag === t.id
+                                                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                                                            : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    {t.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            aria-label="Remove Notice card"
+                                            onClick={() => {
+                                                if ((heading.trim() || issuedBy.trim()) && !window.confirm('Remove Notice card and clear its fields?')) {
+                                                    return;
+                                                }
+                                                setActiveMode('post');
+                                                setVisibility('GLOBAL');
+                                                window.history.replaceState(null, '', '/compose?type=post');
+                                            }}
+                                            className="w-5 h-5 -mr-0.5 shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition"
+                                        >
+                                            <CloseCircleLinearIcon className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                    <FloatingInput
+                                        id="ann-heading"
+                                        label="Title"
+                                        type="text"
+                                        required
+                                        value={heading}
+                                        onChange={(e) => setHeading(e.target.value)}
+                                    />
+                                    <FloatingInput
+                                        id="ann-issued-by"
+                                        label="Issued by (optional)"
+                                        type="text"
+                                        value={issuedBy}
+                                        onChange={(e) => setIssuedBy(e.target.value)}
+                                    />
+                                </div>
+                            )}
+
+                            {isLostFound && (
+                                <div className="space-y-3 mt-2 rounded-2xl bg-slate-100/70 dark:bg-slate-900/60 p-3.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1">
+                                            {['Lost', 'Found'].map((s) => (
+                                                <button
+                                                    key={s}
+                                                    type="button"
+                                                    onClick={() => setStatusType(s)}
+                                                    className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                                                        statusType === s
+                                                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                                                            : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    {s}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            aria-label="Remove Claim Desk card"
+                                            onClick={() => {
+                                                if ((heading.trim() || locationText.trim()) && !window.confirm('Remove Claim Desk card and clear its fields?')) {
+                                                    return;
+                                                }
+                                                setActiveMode('post');
+                                                setVisibility('GLOBAL');
+                                                window.history.replaceState(null, '', '/compose?type=post');
+                                            }}
+                                            className="w-5 h-5 -mr-0.5 shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition"
+                                        >
+                                            <CloseCircleLinearIcon className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                    <FloatingInput
+                                        id="lf-item-name"
+                                        label="Item name"
+                                        type="text"
+                                        required
+                                        value={heading}
+                                        onChange={(e) => setHeading(e.target.value)}
+                                    />
+                                    <FloatingInput
+                                        id="lf-location"
+                                        label="Location (optional)"
+                                        type="text"
+                                        value={locationText}
+                                        onChange={(e) => setLocationText(e.target.value)}
+                                    />
+                                </div>
+                            )}
 
                             {photos.length > 0 && (
                                 <div
@@ -647,6 +670,17 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                                                     <span className="w-5 h-5 rounded-full border-2 border-white/80 border-t-transparent animate-spin" />
                                                 </div>
                                             )}
+                                            <button
+                                                type="button"
+                                                aria-label={`Crop photo ${idx + 1}`}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setCroppingPhotoId(photo.id);
+                                                }}
+                                                className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white hover:bg-black/80 flex items-center justify-center select-none transition"
+                                            >
+                                                <CropLinearIcon className="w-4 h-4" />
+                                            </button>
                                             <button
                                                 type="button"
                                                 onClick={() => removePhoto(photo.id)}
@@ -744,6 +778,62 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                             : null
                     }
                     canAddThread={hasText && !openingOverLimit}
+                    embedActions={COMPOSER_EMBEDS.map((embed) => {
+                        const selected = activeMode === embed.id;
+                        const hasEmbedData = Boolean(
+                            (activeMode === 'announcement' && (heading.trim() || issuedBy.trim())) ||
+                            (activeMode === 'lost-found' && (heading.trim() || locationText.trim()))
+                        );
+                        const blockedByOther = !selected && activeMode !== 'post' && hasEmbedData;
+                        const Icon =
+                            embed.id === 'announcement'
+                                ? selected
+                                    ? DocumentTextBoldIcon
+                                    : DocumentTextLinearIcon
+                                : selected
+                                  ? BoxMinimalisticBoldIcon
+                                  : BoxMinimalisticLinearIcon;
+                        return (
+                            <button
+                                key={embed.id}
+                                type="button"
+                                disabled={blockedByOther}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                    if (blockedByOther) return;
+                                    if (selected) {
+                                        if (hasEmbedData && !window.confirm(`Remove ${embed.label} card and clear its fields?`)) {
+                                            return;
+                                        }
+                                        setActiveMode('post');
+                                        setVisibility('GLOBAL');
+                                        window.history.replaceState(null, '', '/compose?type=post');
+                                        return;
+                                    }
+                                    setActiveMode(embed.id);
+                                    setThreadSegments([]);
+                                    setVisibility(hasCourse ? 'DEPARTMENT' : 'GLOBAL');
+                                    window.history.replaceState(null, '', embed.route);
+                                }}
+                                title={
+                                    blockedByOther
+                                        ? 'Close or clear the current embed first'
+                                        : selected
+                                          ? `Remove ${embed.label}`
+                                          : `Attach ${embed.label}`
+                                }
+                                aria-label={selected ? `Remove ${embed.label}` : `Attach ${embed.label}`}
+                                aria-pressed={selected}
+                                className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+                                    selected
+                                        ? 'bg-indigo-600 text-white dark:bg-indigo-500 shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/80'
+                                }`}
+                            >
+                                <Icon className="w-[18px] h-[18px]" />
+                            </button>
+                        );
+                    })}
                 />
             )}
             <input
@@ -757,6 +847,69 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                 }}
                 className="hidden"
             />
+            {(() => {
+                const targetPhoto = croppingPhotoId
+                    ? photos.find((p) => p.id === croppingPhotoId)
+                    : null;
+                if (!targetPhoto) return null;
+                const modalSrc = URL.createObjectURL(targetPhoto.originalFile);
+                return (
+                    <PostImageCropModal
+                        src={modalSrc}
+                        initialTransform={targetPhoto.cropTransform}
+                        onCancel={() => {
+                            URL.revokeObjectURL(modalSrc);
+                            setCroppingPhotoId(null);
+                        }}
+                        onSave={(transform) => {
+                            const photoId = targetPhoto.id;
+                            const orig = targetPhoto.originalFile;
+                            URL.revokeObjectURL(modalSrc);
+                            setCroppingPhotoId(null);
+                            setPhotos((prev) =>
+                                prev.map((p) =>
+                                    p.id === photoId
+                                        ? { ...p, preparing: true, cropTransform: transform }
+                                        : p
+                                )
+                            );
+                            cropFileTo3x4(orig, transform)
+                                .then((cropped) => {
+                                    const nextPreview = URL.createObjectURL(cropped);
+                                    const skipCompress = cropped.size < SKIP_COMPRESS_BYTES;
+                                    const compressPromise = skipCompress
+                                        ? Promise.resolve(cropped)
+                                        : compressForUpload(cropped).then((c) =>
+                                              c && c.size < cropped.size ? c : cropped
+                                          );
+                                    return compressPromise.then((ready) => ({ nextPreview, ready }));
+                                })
+                                .then(({ nextPreview, ready }) => {
+                                    setPhotos((prev) =>
+                                        prev.map((p) => {
+                                            if (p.id !== photoId) return p;
+                                            URL.revokeObjectURL(p.previewUrl);
+                                            return {
+                                                ...p,
+                                                previewUrl: nextPreview,
+                                                preparedFile: ready,
+                                                preparing: false,
+                                                cropTransform: transform,
+                                            };
+                                        })
+                                    );
+                                })
+                                .catch(() => {
+                                    setPhotos((prev) =>
+                                        prev.map((p) =>
+                                            p.id === photoId ? { ...p, preparing: false } : p
+                                        )
+                                    );
+                                });
+                        }}
+                    />
+                );
+            })()}
         </div>
     );
 }

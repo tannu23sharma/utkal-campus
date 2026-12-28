@@ -7,10 +7,8 @@ import ResourceCard from './ResourceCard';
 import { ResourcesSkeleton } from './Skeletons';
 import NewItemsPill from './NewItemsPill';
 import { getFeedCache, setFeedCache } from '../utils/feedCache';
-import { useToast } from '../context/ToastContext';
 import { resourceFolderPath, resourcePath, slugify } from '../utils/routes';
 import type { ResourceItem } from '@/types/campus';
-import { getApiErrorMessage } from '../utils/errorCatalog';
 
 const CATEGORY_LABELS: Record<string, string> = {
   PYQ: 'Previous Year Questions (PYQs)',
@@ -31,7 +29,6 @@ export default function ResourcesVault({
 }) {
   const navigate = useNavigate();
   const { courseSlug, yearSlug, subjectSlug } = useParams();
-  const toast = useToast();
   const initialCached = getFeedCache<{ items?: ResourceItem[]; updatedAt: number }>('resources');
   const [resources, setResources] = useState<ResourceItem[]>(
     () => initialCached?.items || []
@@ -75,15 +72,12 @@ export default function ResourcesVault({
           setFeedCache('resources', { items: list });
           setBufferedResources([]);
         }
-      } catch (err: unknown) {
-        if (resourcesRef.current.length === 0) {
-          toast.error(getApiErrorMessage(err, "Couldn't load resources."));
-        }
+      } catch {
       } finally {
         setLoading(false);
       }
     },
-    [toast]
+    []
   );
 
   useEffect(() => {

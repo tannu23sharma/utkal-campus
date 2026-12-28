@@ -410,7 +410,7 @@ export default function Settings() {
               {visibilityOpen && (
                 <div
                   role="listbox"
-                  className="absolute right-0 mt-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs"
+                  className="absolute right-0 top-0 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs origin-top-right menu-pop"
                 >
                   {VISIBILITY_OPTIONS.map((opt) => {
                     const active = privacy.scope === opt.value;
@@ -461,7 +461,7 @@ export default function Settings() {
               {postVisibilityOpen && (
                 <div
                   role="listbox"
-                  className="absolute right-0 mt-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs"
+                  className="absolute right-0 top-0 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs origin-top-right menu-pop"
                 >
                   {POST_VISIBILITY_OPTIONS.map((opt) => {
                     const active =
