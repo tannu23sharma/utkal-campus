@@ -40,6 +40,7 @@ interface PostCardProps {
     onPostUpdated?: (updated: PostItem) => void;
     onCommentAdded?: () => void;
     onCommentDeleted?: () => void;
+    hideBottomDivider?: boolean;
 }
 
 export default function PostCard({
@@ -50,6 +51,7 @@ export default function PostCard({
     onPostUpdated: _onPostUpdated,
     onCommentAdded,
     onCommentDeleted,
+    hideBottomDivider = false,
 }: PostCardProps) {
     const [showComments, setShowComments] = useState(false);
     const navigate = useNavigate();
@@ -172,7 +174,11 @@ export default function PostCard({
             onMouseEnter={prefetchPost}
             onFocus={prefetchPost}
             onClick={() => navigate(getItemSharePath(post), { state: { post } })}
-            className={`py-2.5 px-2 sm:px-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-col cursor-pointer select-none ${
+            className={`py-2.5 px-2 sm:px-3 ${
+                hideBottomDivider || post.category === 'ANNOUNCEMENT' || post.category === 'LOST_AND_FOUND'
+                    ? 'border-b-0'
+                    : 'border-b border-slate-100 dark:border-slate-800/80'
+            } flex flex-col cursor-pointer select-none ${
                 lfStyle ? `${lfStyle.surface} rounded-xl mb-1.5 border-b-0` : ''
             }`}
         >
@@ -324,7 +330,7 @@ export default function PostCard({
                                 href={firstUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="mt-3 flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs font-medium text-indigo-600 dark:text-indigo-400"
+                                className="mt-3 flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs font-medium text-indigo-600 dark:text-indigo-400"
                             >
                                 <span>Attached Document</span>
                                 <span>Open ↗</span>

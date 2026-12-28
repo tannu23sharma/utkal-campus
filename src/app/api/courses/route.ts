@@ -43,7 +43,12 @@ export async function GET(req: NextRequest) {
         programmeType: c.programmeType,
         departmentId: Number(c.departmentId ?? 0),
         departmentName: c.departmentName ?? '',
-      }))
+      })),
+      {
+        headers: {
+          'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+        },
+      }
     );
   } catch (err) {
     return handleApiError(err);

@@ -244,8 +244,12 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                     (p.authorName || '').toLowerCase().includes(q)
                 );
             }).length === 0 ? (
-                <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
-                    No posts found matching your filters.
+                <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400 select-none">
+                    {categoryFilter === 'ANNOUNCEMENT'
+                        ? 'There are no notices.'
+                        : categoryFilter === 'LOST_AND_FOUND'
+                          ? 'Nothing lost or found here.'
+                          : 'Nothing here yet.'}
                 </div>
             ) : (
                 <div>
@@ -266,10 +270,18 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                             );
                         })
                         .slice(0, visibleCount)
-                        .map((post) => (
+                        .map((post, idx, list) => {
+                            const nextPost = list[idx + 1];
+                            const hideBottomDivider =
+                                post.category === 'ANNOUNCEMENT' ||
+                                post.category === 'LOST_AND_FOUND' ||
+                                nextPost?.category === 'ANNOUNCEMENT' ||
+                                nextPost?.category === 'LOST_AND_FOUND';
+                            return (
                         <PostCard
                             key={post.id}
                             post={post}
+                            hideBottomDivider={hideBottomDivider}
                             onToggleLike={() => handleToggleLike(post.id)}
                             onResolve={() => handleResolve(post.id)}
                             onDelete={() => handleDelete(post.id)}
@@ -293,7 +305,8 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                                 )
                             }
                         />
-                    ))}
+                            );
+                        })}
                     <div ref={sentinelRef} className="h-4" aria-hidden="true" />
                 </div>
             )}

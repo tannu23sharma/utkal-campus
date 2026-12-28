@@ -57,7 +57,7 @@ export default function YearDialer({
 
   return (
     <div className="flex flex-col">
-      <div className="relative h-[40px] overflow-hidden select-none border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-xl">
+      <div className="relative h-[40px] overflow-hidden select-none bg-white dark:bg-slate-900 rounded-xl">
         <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center z-10">
           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             {label}

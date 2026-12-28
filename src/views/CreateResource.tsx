@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from '@/lib/navigation';
 import {
   AltArrowLeftLinearIcon,
@@ -8,12 +8,11 @@ import {
 } from '@solar-icons/react';
 import api from '@/lib/apiClient';
 import CourseSelect from '../components/CourseSelect';
-import { FloatingInput, FloatingSelect } from '../components/FloatingField';
+import YearDialer from '../components/YearDialer';
+import { FloatingInput } from '../components/FloatingField';
 import { useSmartBack } from '../utils/useSmartBack';
-import { useToast } from '../context/ToastContext';
+import { usePublishQueue } from '../context/PublishQueueContext';
 import { compressForUpload } from '../utils/compressUpload';
-import { clearFeedCache } from '../utils/feedCache';
-import { getApiErrorMessage } from '../utils/errorCatalog';
 
 const RESOURCE_TYPES = [
   { value: 'NOTES', label: 'Notes' },
@@ -32,7 +31,7 @@ export default function CreateResource({
 } = {}) {
   const navigate = useNavigate();
   const goBack = useSmartBack('/resources');
-  const toast = useToast();
+  const { enqueue } = usePublishQueue();
 
   const [title, setTitle] = useState('');
   const [subjectName, setSubjectName] = useState('');
@@ -50,13 +49,6 @@ export default function CreateResource({
   const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
 
   useEffect(() => {
     if (!file) {
@@ -168,53 +160,62 @@ export default function CreateResource({
     onStateChange?.({ canPublish, uploading });
   }, [canPublish, uploading, onStateChange]);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!canPublish || !preparedFile) return;
+    if (!canPublish || !preparedFile || !courseId) return;
     setUploading(true);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const timeoutId = setTimeout(() => controller.abort(), 120000);
-    try {
-      const formData = new FormData();
-      formData.append('file', preparedFile);
-      if (previewFile) {
-        formData.append('previewImage', previewFile);
-      }
-      if (pageCount && pageCount > 0) {
-        formData.append('pageCount', String(pageCount));
-      }
-      formData.append('title', title.trim());
-      formData.append('courseId', String(courseId));
-      formData.append('subjectName', subjectName.trim());
-      formData.append('type', resourceType);
-      formData.append('semester', semester);
-      formData.append(
-        'academicYear',
-        academicYear.trim() || String(new Date().getFullYear())
-      );
 
-      await api.post('/resources', formData, {
-        signal: controller.signal,
-        timeout: 120000,
-      });
-      clearFeedCache();
-      toast.success('Resource published.');
-      navigate('/resources', { replace: true });
-    } catch (err: unknown) {
-      const safeMsg = (err as { safeError?: { message?: string } })?.safeError
-        ?.message;
-      toast.error(
-        safeMsg ||
-          getApiErrorMessage(err, 'Something went wrong. Try again.')
-      );
-    } finally {
-      clearTimeout(timeoutId);
-      if (abortRef.current === controller) {
-        abortRef.current = null;
-      }
-      setUploading(false);
-    }
+    const payload = {
+      file: preparedFile,
+      previewFile,
+      pageCount,
+      title: title.trim(),
+      courseId: String(courseId),
+      subjectName: subjectName.trim(),
+      type: resourceType,
+      semester,
+      academicYear: academicYear.trim() || String(new Date().getFullYear()),
+    };
+
+    enqueue({
+      kind: 'resource',
+      label: 'Uploading resource...',
+      successMessage: 'Resource published.',
+      errorFallback: 'Something went wrong. Try again.',
+      run: async (setStatus, setProgress) => {
+        setStatus('uploading');
+        setProgress(2);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 120000);
+        try {
+          const formData = new FormData();
+          formData.append('file', payload.file);
+          if (payload.previewFile) {
+            formData.append('previewImage', payload.previewFile);
+          }
+          if (payload.pageCount && payload.pageCount > 0) {
+            formData.append('pageCount', String(payload.pageCount));
+          }
+          formData.append('title', payload.title);
+          formData.append('courseId', payload.courseId);
+          formData.append('subjectName', payload.subjectName);
+          formData.append('type', payload.type);
+          formData.append('semester', payload.semester);
+          formData.append('academicYear', payload.academicYear);
+
+          await api.post('/resources', formData, {
+            signal: controller.signal,
+            timeout: 120000,
+            onUploadProgress: (pct) => setProgress(pct),
+          });
+          setProgress(100);
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      },
+    });
+
+    navigate('/resources', { replace: true });
   };
 
   return (
@@ -256,7 +257,7 @@ export default function CreateResource({
         )}
 
         <div className={embedded ? 'py-1 space-y-5' : 'px-4 py-4 space-y-5'}>
-          <div className="space-y-4">
+          <div className="space-y-3">
             <FloatingInput
               id="res-title"
               label="Title"
@@ -274,11 +275,7 @@ export default function CreateResource({
               value={subjectName}
               onChange={(e) => setSubjectName(e.target.value)}
             />
-          </div>
 
-          <div className="h-px bg-slate-200/70 dark:bg-slate-800/70" />
-
-          <div className="space-y-4">
             <CourseSelect
               id="res-course"
               label="Course"
@@ -289,44 +286,54 @@ export default function CreateResource({
               }}
               className="w-full rounded-xl bg-white dark:bg-slate-900 px-3.5 pt-5 pb-2 text-sm text-slate-900 dark:text-slate-100"
             />
+          </div>
 
-            <div className="grid grid-cols-3 gap-3 items-end">
-              <FloatingSelect
-                id="res-type"
-                label="Type"
-                value={resourceType}
-                onChange={(e) => setResourceType(e.target.value)}
-              >
-                {RESOURCE_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </FloatingSelect>
-              <FloatingInput
-                id="res-semester"
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <YearDialer
                 label="Semester"
-                type="number"
-                min={1}
-                max={10}
+                minYear={1}
+                maxYear={10}
                 value={semester}
-                onChange={(e) => setSemester(e.target.value)}
+                onChange={setSemester}
               />
-              <FloatingInput
-                id="res-year"
+              <YearDialer
                 label="Year"
-                type="number"
-                min={2010}
-                max={2035}
+                minYear={new Date().getFullYear() - 5}
+                maxYear={new Date().getFullYear()}
                 value={academicYear}
-                onChange={(e) => setAcademicYear(e.target.value)}
+                onChange={setAcademicYear}
               />
             </div>
           </div>
 
-          <div className="h-px bg-slate-200/70 dark:bg-slate-800/70" />
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 select-none shrink-0">
+                Type
+              </span>
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                {RESOURCE_TYPES.map((t) => {
+                  const active = resourceType === t.value;
+                  return (
+                    <button
+                      key={t.value}
+                      type="button"
+                      onClick={() => setResourceType(t.value)}
+                      className={`h-8 px-3.5 rounded-full text-xs font-semibold transition select-none ${
+                        active
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          <div>
+            <div>
             <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
               File
             </label>
@@ -389,6 +396,7 @@ export default function CreateResource({
                 />
               </label>
             )}
+          </div>
           </div>
         </div>
       </form>

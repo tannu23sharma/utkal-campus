@@ -280,82 +280,102 @@ export default function ResourcesVault({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl bg-slate-100/80 dark:bg-slate-900/70 p-4 select-none">
+        <div className="min-w-0 space-y-0.5">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Share Academic Resources
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Upload PYQs, notes, syllabi, and course-related documents to help your classmates.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/compose?type=resource')}
+          aria-label="Upload Resource"
+          className="h-10 px-4 shrink-0 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
+        >
+          Upload Resource
+        </button>
+      </div>
       <NewItemsPill
         items={bufferedResources}
         singular="new resource"
         plural="new resources"
         onApply={applyBufferedResources}
       />
-      <nav
-        aria-label="Breadcrumb"
-        className="flex items-center flex-nowrap min-w-0 overflow-hidden gap-1.5 text-xs text-slate-500 dark:text-slate-400"
-      >
-        <button
-          type="button"
-          onClick={() => resetToLevel(0)}
-          className={`shrink-0 hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-            !courseSlug
-              ? 'font-semibold text-slate-900 dark:text-slate-100'
-              : ''
-          }`}
+      {courses.length > 0 && (
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center flex-nowrap min-w-0 overflow-hidden gap-1.5 text-xs text-slate-500 dark:text-slate-400"
         >
-          Courses
-        </button>
-        {courseSlug && (
-          <>
-            <span className="shrink-0">/</span>
-            <button
-              type="button"
-              onClick={() => resetToLevel(1)}
-              title={selectedCourseLabel}
-              aria-label={selectedCourseLabel}
-              className={`min-w-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-                !yearSlug
-                  ? 'font-semibold text-slate-900 dark:text-slate-100'
-                  : ''
-              }`}
-            >
-              {truncateMiddle(selectedCourseLabel, 16)}
-            </button>
-          </>
-        )}
-        {yearSlug && (
-          <>
-            <span className="shrink-0">/</span>
-            <button
-              type="button"
-              onClick={() => resetToLevel(2)}
-              title={selectedYearLabel}
-              aria-label={selectedYearLabel}
-              className={`shrink-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-                !subjectSlug
-                  ? 'font-semibold text-slate-900 dark:text-slate-100'
-                  : ''
-              }`}
-            >
-              {truncateMiddle(selectedYearLabel, 12)}
-            </button>
-          </>
-        )}
-        {subjectSlug && (
-          <>
-            <span className="shrink-0">/</span>
-            <span
-              title={selectedSubjectLabel}
-              aria-label={selectedSubjectLabel}
-              className="min-w-0 whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100"
-            >
-              {truncateMiddle(selectedSubjectLabel, 18)}
-            </span>
-          </>
-        )}
-      </nav>
+          <button
+            type="button"
+            onClick={() => resetToLevel(0)}
+            className={`shrink-0 hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+              !courseSlug
+                ? 'font-semibold text-slate-900 dark:text-slate-100'
+                : ''
+            }`}
+          >
+            Courses
+          </button>
+          {courseSlug && (
+            <>
+              <span className="shrink-0">/</span>
+              <button
+                type="button"
+                onClick={() => resetToLevel(1)}
+                title={selectedCourseLabel}
+                aria-label={selectedCourseLabel}
+                className={`min-w-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+                  !yearSlug
+                    ? 'font-semibold text-slate-900 dark:text-slate-100'
+                    : ''
+                }`}
+              >
+                {truncateMiddle(selectedCourseLabel, 16)}
+              </button>
+            </>
+          )}
+          {yearSlug && (
+            <>
+              <span className="shrink-0">/</span>
+              <button
+                type="button"
+                onClick={() => resetToLevel(2)}
+                title={selectedYearLabel}
+                aria-label={selectedYearLabel}
+                className={`shrink-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+                  !subjectSlug
+                    ? 'font-semibold text-slate-900 dark:text-slate-100'
+                    : ''
+                }`}
+              >
+                {truncateMiddle(selectedYearLabel, 12)}
+              </button>
+            </>
+          )}
+          {subjectSlug && (
+            <>
+              <span className="shrink-0">/</span>
+              <span
+                title={selectedSubjectLabel}
+                aria-label={selectedSubjectLabel}
+                className="min-w-0 whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100"
+              >
+                {truncateMiddle(selectedSubjectLabel, 18)}
+              </span>
+            </>
+          )}
+        </nav>
+      )}
 
       {loading ? (
         <ResourcesSkeleton count={5} />
       ) : resources.length === 0 ? (
-        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
-          No academic resources found.
+        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12 select-none">
+          The resources section is empty.
         </p>
       ) : !courseSlug ? (
         <div className="space-y-1">

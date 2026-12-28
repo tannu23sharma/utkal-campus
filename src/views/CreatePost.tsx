@@ -23,11 +23,10 @@ import Avatar from '../components/Avatar';
 import { tiptapToMarkdown } from '../utils/tiptapMarkdown';
 import { readStorageJson } from '../utils/storage';
 import { ANNOUNCEMENT_TAGS } from '../utils/classifyNotice';
-import { clearFeedCache } from '../utils/feedCache';
 import { CONTENT_LIMITS, collapseBlankLines, countCharsWithNewlines, getMaxCharsForMode, normalizeNewlines } from '../utils/contentLimits';
 import { useToast } from '../context/ToastContext';
+import { usePublishQueue } from '../context/PublishQueueContext';
 import { compressForUpload } from '../utils/compressUpload';
-import { getApiErrorMessage } from '../utils/errorCatalog';
 import { COMPOSER_EMBEDS, type ComposerEmbedType } from '../utils/composerEmbeds';
 import { cropFileTo3x4, type CropTransform } from '../utils/cropImageTo3x4';
 import PostImageCropModal from '../components/PostImageCropModal';
@@ -73,6 +72,7 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
     const currentUser = readStorageJson<Partial<UserProfile>>('user', {});
     const navigate = useNavigate();
     const toast = useToast();
+    const { enqueue } = usePublishQueue();
     const goBack = useSmartBack(
         isAnnouncement
             ? '/announcements'
@@ -339,73 +339,95 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
         setThreadSegments((prev) => prev.filter((s) => s.id !== id));
     };
 
-    const handleSubmit = async (e?: SyntheticEvent) => {
+    const handleSubmit = (e?: SyntheticEvent) => {
         if (e) e.preventDefault();
         if (!canSubmit || !editor) return;
         setSubmitting(true);
-        try {
-            const markdown = tiptapToMarkdown(editor.getJSON());
-            const fullTitle = isAnnouncement
-                ? heading.trim()
-                : isLostFound
-                  ? `[${statusType}] ${heading.trim()}`
-                  : '';
-            const rawContent = isLostFound && locationText.trim()
-                ? `${markdown ? `${markdown}\n\n` : ''}Location: ${locationText.trim()}`
-                : markdown || ' ';
-            const fullContent = collapseBlankLines(rawContent) || ' ';
-            const category = isAnnouncement ? 'ANNOUNCEMENT' : isLostFound ? 'LOST_AND_FOUND' : 'QUESTION';
 
-            if (canUseThreads && threadSegments.length > 0) {
-                const segments = [
-                    { title: fullTitle, content: fullContent },
-                    ...threadSegments.map((seg) => ({
-                        title: '',
-                        content: collapseBlankLines(seg.text),
-                    })),
-                ];
-                await api.post('/posts/thread', {
-                    category,
-                    visibility,
-                    issuedBy: isAnnouncement && issuedBy.trim() ? issuedBy.trim() : null,
-                    tag: isAnnouncement ? announcementTag : null,
-                    segments,
-                });
-            } else {
-                const formData = new FormData();
-                formData.append('title', fullTitle);
-                formData.append('content', fullContent);
-                formData.append('category', category);
-                formData.append('visibility', visibility);
-                if (isAnnouncement) {
-                    formData.append('tag', announcementTag);
-                    if (issuedBy.trim()) formData.append('issuedBy', issuedBy.trim());
-                }
-                for (const photo of photos) {
-                    if (photo.preparedFile) {
-                        formData.append('images', photo.preparedFile);
+        const markdown = tiptapToMarkdown(editor.getJSON());
+        const fullTitle = isAnnouncement
+            ? heading.trim()
+            : isLostFound
+              ? `[${statusType}] ${heading.trim()}`
+              : '';
+        const rawContent = isLostFound && locationText.trim()
+            ? `${markdown ? `${markdown}\n\n` : ''}Location: ${locationText.trim()}`
+            : markdown || ' ';
+        const fullContent = collapseBlankLines(rawContent) || ' ';
+        const category = isAnnouncement ? 'ANNOUNCEMENT' : isLostFound ? 'LOST_AND_FOUND' : 'QUESTION';
+        const isThread = canUseThreads && threadSegments.length > 0;
+        const threadPayload = isThread
+            ? {
+                  category,
+                  visibility,
+                  issuedBy: isAnnouncement && issuedBy.trim() ? issuedBy.trim() : null,
+                  tag: isAnnouncement ? announcementTag : null,
+                  segments: [
+                      { title: fullTitle, content: fullContent },
+                      ...threadSegments.map((seg) => ({
+                          title: '',
+                          content: collapseBlankLines(seg.text),
+                      })),
+                  ],
+              }
+            : null;
+        const preparedPhotos = photos
+            .map((photo) => photo.preparedFile)
+            .filter((file): file is File => Boolean(file));
+        const tagValue = isAnnouncement ? announcementTag : '';
+        const issuedByValue = isAnnouncement ? issuedBy.trim() : '';
+        const targetRoute = isAnnouncement
+            ? '/announcements'
+            : isLostFound
+              ? '/lost-found'
+              : '/posts';
+
+        enqueue({
+            kind: isThread ? 'thread' : isAnnouncement ? 'announcement' : 'post',
+            label: isThread
+                ? 'Publishing thread...'
+                : isAnnouncement
+                  ? 'Publishing notice...'
+                  : 'Publishing post...',
+            successMessage: isThread
+                ? 'Thread published.'
+                : isAnnouncement
+                  ? 'Notice published.'
+                  : 'Post published.',
+            errorFallback: "Couldn't publish post.",
+            run: async (setStatus, setProgress) => {
+                if (threadPayload) {
+                    setStatus('publishing');
+                    setProgress(50);
+                    await api.post('/posts/thread', threadPayload);
+                    setProgress(100);
+                } else {
+                    setStatus(preparedPhotos.length > 0 ? 'uploading' : 'publishing');
+                    setProgress(2);
+                    const formData = new FormData();
+                    formData.append('title', fullTitle);
+                    formData.append('content', fullContent);
+                    formData.append('category', category);
+                    formData.append('visibility', visibility);
+                    if (tagValue) {
+                        formData.append('tag', tagValue);
                     }
+                    if (issuedByValue) {
+                        formData.append('issuedBy', issuedByValue);
+                    }
+                    for (const file of preparedPhotos) {
+                        formData.append('images', file);
+                    }
+                    await api.post('/posts', formData, {
+                        headers: { 'Content-Type': 'multipart/form-data' },
+                        onUploadProgress: (pct) => setProgress(pct),
+                    });
+                    setProgress(100);
                 }
-                await api.post('/posts', formData, {
-                    headers: { 'Content-Type': 'multipart/form-data' },
-                });
-            }
-            clearFeedCache();
-            toast.success(
-                threadSegments.length > 0
-                    ? 'Thread published.'
-                    : isAnnouncement
-                      ? 'Notice published.'
-                      : 'Post published.'
-            );
-            navigate(
-                isAnnouncement ? '/announcements' : isLostFound ? '/lost-found' : '/posts',
-                { replace: true }
-            );
-        } catch (err: unknown) {
-            toast.error(getApiErrorMessage(err, "Couldn't publish post."));
-            setSubmitting(false);
-        }
+            },
+        });
+
+        navigate(targetRoute, { replace: true });
     };
 
     return (
@@ -426,25 +448,23 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                     <CloseCircleLinearIcon className="w-5 h-5" />
                 </button>
                 <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-                    {isResource ? (
-                        <span className="h-8 inline-flex items-center px-2.5 rounded-full text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                            Academics
-                        </span>
-                    ) : (
+                    {!isResource && (
                         <span className="h-8 inline-flex items-center px-1 text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                             New post
                         </span>
                     )}
-                    <button
-                        type="button"
-                        onClick={() =>
-                            setVisibility((v) => (v === 'GLOBAL' ? 'DEPARTMENT' : 'GLOBAL'))
-                        }
-                        className="h-8 shrink-0 inline-flex items-center gap-1 px-2.5 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition whitespace-nowrap"
-                    >
-                        <span>{visibility === 'DEPARTMENT' ? 'My Dept' : 'University'}</span>
-                        <AltArrowDownLinearIcon className="w-3 h-3 text-slate-400 shrink-0" />
-                    </button>
+                    {!isResource && (
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setVisibility((v) => (v === 'GLOBAL' ? 'DEPARTMENT' : 'GLOBAL'))
+                            }
+                            className="h-8 shrink-0 inline-flex items-center gap-1 px-2.5 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition whitespace-nowrap"
+                        >
+                            <span>{visibility === 'DEPARTMENT' ? 'My Dept' : 'University'}</span>
+                            <AltArrowDownLinearIcon className="w-3 h-3 text-slate-400 shrink-0" />
+                        </button>
+                    )}
                     {isResource ? (
                         <button
                             type="submit"

@@ -92,7 +92,7 @@ export default function ResourceCard({
         />
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="font-semibold text-slate-900 dark:text-slate-100 text-sm truncate min-w-0">
+            <h4 className="font-semibold text-slate-900 dark:text-slate-100 text-sm break-words min-w-0">
               {doc.title}
             </h4>
 
