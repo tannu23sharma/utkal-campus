@@ -1,7 +1,6 @@
 import { and, desc, eq, ilike, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
-import { PDFDocument } from 'pdf-lib';
 import { academicResources, courses, db, users } from '@/db';
 import { getCurrentUser } from '@/lib/auth';
 import { ApiError, handleApiError } from '@/lib/errors';
@@ -13,10 +12,8 @@ import {
 } from '@/lib/resourceService';
 import {
   deleteStorageRef,
-  RESOURCE_PREVIEWS_BUCKET,
-  RESOURCES_BUCKET,
   toStorageRef,
-  uploadObject,
+  verifyUploadReceipt,
 } from '@/lib/storage';
 import {
   generatePublicId,
@@ -114,23 +111,36 @@ export async function POST(req: NextRequest) {
   let previewRef: string | null = null;
   try {
     const currentUser = await getCurrentUser(req);
-    const form = await req.formData();
+    const body = (await req.json()) as {
+      title?: string;
+      type?: string;
+      courseId?: number;
+      semester?: number;
+      subjectName?: string;
+      academicYear?: string | null;
+      pageCount?: number | string | null;
+      fileUploadToken?: string;
+      previewUploadToken?: string | null;
+      publicId?: string | null;
+    };
 
-    const title = String(form.get('title') || '').trim();
-    const type = String(form.get('type') || '').toUpperCase() as ResourceType;
-    const courseId = Number(form.get('courseId'));
-    const semester = Number(form.get('semester'));
-    const subjectName = String(form.get('subjectName') || '').trim();
-    const academicYearRaw = form.get('academicYear');
+    const title = String(body.title || '').trim();
+    const type = String(body.type || '').toUpperCase() as ResourceType;
+    const courseId = Number(body.courseId);
+    const semester = Number(body.semester);
+    const subjectName = String(body.subjectName || '').trim();
     const academicYear =
-      typeof academicYearRaw === 'string' && academicYearRaw.trim()
-        ? academicYearRaw.trim()
+      typeof body.academicYear === 'string' && body.academicYear.trim()
+        ? body.academicYear.trim()
         : null;
-    const file = form.get('file');
-    const previewFile = form.get('previewImage');
-    const pageCountRaw = form.get('pageCount');
+    const fileUploadToken = String(body.fileUploadToken || '');
+    const previewUploadToken =
+      typeof body.previewUploadToken === 'string' && body.previewUploadToken.trim()
+        ? body.previewUploadToken.trim()
+        : null;
+    const pageCountRaw = body.pageCount;
 
-    if (!(file instanceof File) || file.size === 0) {
+    if (!fileUploadToken) {
       throw new ApiError(400, 'VALIDATION_FAILED', 'Please attach a file');
     }
     if (
@@ -161,59 +171,44 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const rawName =
-      (file.name || 'document.pdf').split(/[\\/]/).pop() || 'document.pdf';
-    const originalName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const fileReceipt = verifyUploadReceipt(
+      fileUploadToken,
+      currentUser.id,
+      'resource'
+    );
+    const originalName = fileReceipt.originalName || 'document.pdf';
     const dot = originalName.lastIndexOf('.');
     const ext = dot >= 0 ? originalName.slice(dot).toLowerCase() : '';
     if (!ALLOWED_EXTENSIONS.has(ext)) {
       throw new ApiError(400, 'VALIDATION_FAILED', 'Unsupported file type.');
     }
 
-    const publicId = generatePublicId();
+    const publicId =
+      typeof body.publicId === 'string' && /^[a-zA-Z0-9]{8,24}$/.test(body.publicId)
+        ? body.publicId
+        : generatePublicId();
     const resolvedYear = academicYear || 'Unspecified Year';
     const courseSlug = slugify(validCourse.shortName, 'general', 60);
     const yearSlug = slugify(resolvedYear, 'unspecified-year', 40);
     const subjectSlug = slugify(subjectName, 'general', 120);
 
-    const objectKey = `resources/${courseSlug}/${yearSlug}/${subjectSlug}/${publicId}${ext}`;
-    const fileBytes = new Uint8Array(await file.arrayBuffer());
-    const detectedMime =
-      ext === '.pdf'
-        ? 'application/pdf'
-        : file.type || 'application/octet-stream';
+    fileRef = toStorageRef(fileReceipt.bucket, fileReceipt.path);
 
-    fileRef = toStorageRef(RESOURCES_BUCKET, objectKey);
-
-    let pageCount: number | null =
-      typeof pageCountRaw === 'string' && /^\d+$/.test(pageCountRaw)
-        ? Number(pageCountRaw)
-        : null;
-
-    if (ext === '.pdf' && pageCount === null) {
-      try {
-        const pdfDoc = await PDFDocument.load(fileBytes, {
-          ignoreEncryption: true,
-        });
-        pageCount = pdfDoc.getPageCount();
-      } catch {
-        pageCount = null;
-      }
-    }
-
-    if (previewFile instanceof File && previewFile.size > 0) {
-      const previewKey = `resources/${courseSlug}/${yearSlug}/${subjectSlug}/${publicId}-page1.png`;
-      const previewBytes = new Uint8Array(await previewFile.arrayBuffer());
-      await uploadObject(
-        RESOURCE_PREVIEWS_BUCKET,
-        previewKey,
-        previewBytes,
-        previewFile.type || 'image/png'
+    if (previewUploadToken) {
+      const previewReceipt = verifyUploadReceipt(
+        previewUploadToken,
+        currentUser.id,
+        'resource-preview'
       );
-      previewRef = toStorageRef(RESOURCE_PREVIEWS_BUCKET, previewKey);
+      previewRef = toStorageRef(previewReceipt.bucket, previewReceipt.path);
     }
 
-    await uploadObject(RESOURCES_BUCKET, objectKey, fileBytes, detectedMime);
+    const pageCount: number | null =
+      typeof pageCountRaw === 'number' && Number.isInteger(pageCountRaw) && pageCountRaw > 0
+        ? pageCountRaw
+        : typeof pageCountRaw === 'string' && /^\d+$/.test(pageCountRaw)
+          ? Number(pageCountRaw)
+          : null;
 
     const inserted = await db
       .insert(academicResources)

@@ -6,7 +6,6 @@ import PostReply from '@/views/PostReply';
 import ResourceDetail from '@/views/ResourceDetail';
 import CreatePost from '@/views/CreatePost';
 import Settings from '@/views/Settings';
-import ChangePassword from '@/views/ChangePassword';
 import EditProfile from '@/views/EditProfile';
 
 export function PostDetailClient() {
@@ -45,14 +44,6 @@ export function SettingsClient() {
   return (
     <ProtectedGate>
       <Settings />
-    </ProtectedGate>
-  );
-}
-
-export function ChangePasswordClient() {
-  return (
-    <ProtectedGate>
-      <ChangePassword />
     </ProtectedGate>
   );
 }

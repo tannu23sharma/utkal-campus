@@ -10,10 +10,9 @@ import { toPostDtos } from '@/lib/postMapper';
 import { mapDrizzlePostRow, postSelectColumns } from '@/lib/postService';
 import {
   deleteStorageRef,
-  MEDIA_BUCKET,
   resolveSignedUrls,
   toStorageRef,
-  uploadObject,
+  verifyUploadReceipt,
 } from '@/lib/storage';
 import {
   generatePublicId,
@@ -37,7 +36,6 @@ const VALID_VISIBILITIES = new Set<string>([
   'DEPARTMENT',
 ]);
 const MAX_POST_IMAGES = 6;
-const MAX_POST_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -175,14 +173,20 @@ export async function POST(req: NextRequest) {
   try {
     const currentUser = await getCurrentUser(req);
     await assertCanCreateContent(currentUser);
-    const form = await req.formData();
+    const body = (await req.json()) as {
+      title?: string;
+      content?: string;
+      category?: string;
+      visibility?: string;
+      issuedBy?: string | null;
+      tag?: string | null;
+      uploadTokens?: string[];
+    };
 
-    const title = String(form.get('title') || '');
-    const content = String(form.get('content') || '');
-    const category = String(
-      form.get('category') || ''
-    ).toUpperCase() as PostCategory;
-    const rawVisibility = form.get('visibility');
+    const title = String(body.title || '');
+    const content = String(body.content || '');
+    const category = String(body.category || '').toUpperCase() as PostCategory;
+    const rawVisibility = body.visibility;
     const defaultVisibility: PostVisibility =
       category === 'QUESTION' ? 'GLOBAL' : 'DEPARTMENT';
     const visibilityInput =
@@ -193,15 +197,13 @@ export async function POST(req: NextRequest) {
       visibilityInput === 'UNIVERSITY'
         ? 'GLOBAL'
         : (visibilityInput as PostVisibility);
-    const issuedByRaw = form.get('issuedBy');
     const issuedBy =
-      typeof issuedByRaw === 'string' && issuedByRaw.trim()
-        ? issuedByRaw.trim()
+      typeof body.issuedBy === 'string' && body.issuedBy.trim()
+        ? body.issuedBy.trim()
         : null;
-    const tagRaw = form.get('tag');
     const tag =
-      typeof tagRaw === 'string' && tagRaw.trim()
-        ? (tagRaw.trim().toUpperCase() as AnnouncementTag)
+      typeof body.tag === 'string' && body.tag.trim()
+        ? (body.tag.trim().toUpperCase() as AnnouncementTag)
         : null;
 
     if (!VALID_CATEGORIES.has(category) || !VALID_VISIBILITIES.has(visibility)) {
@@ -228,60 +230,21 @@ export async function POST(req: NextRequest) {
       targetDepartment = currentUser.department || null;
     }
 
-    const uploadedRefs: string[] = [];
-    const rawFiles: File[] = [];
-    for (const entry of form.getAll('images')) {
-      if (entry instanceof File && entry.size > 0) rawFiles.push(entry);
-    }
-    const singleEntry = form.get('image');
-    if (singleEntry instanceof File && singleEntry.size > 0) {
-      rawFiles.push(singleEntry);
-    }
-    if (rawFiles.length > MAX_POST_IMAGES) {
+    const uploadTokens = Array.isArray(body.uploadTokens)
+      ? body.uploadTokens.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : [];
+    if (uploadTokens.length > MAX_POST_IMAGES) {
       throw new ApiError(
         400,
         'VALIDATION_FAILED',
         `You can attach up to ${MAX_POST_IMAGES} photos.`
       );
     }
-    for (const file of rawFiles) {
-      if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-        throw new ApiError(
-          400,
-          'VALIDATION_FAILED',
-          'Only JPG, PNG, WebP, or GIF photos are supported.'
-        );
-      }
-      if (file.size > MAX_POST_IMAGE_BYTES) {
-        throw new ApiError(
-          400,
-          'VALIDATION_FAILED',
-          'Each photo must be under 10 MB.'
-        );
-      }
-    }
 
-    try {
-      for (const file of rawFiles) {
-        const originalName = file.name || 'image.png';
-        const dot = originalName.lastIndexOf('.');
-        const ext = dot >= 0 ? originalName.slice(dot).toLowerCase() : '.png';
-        const objectKey = `posts/${generatePublicId()}${ext}`;
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        await uploadObject(
-          MEDIA_BUCKET,
-          objectKey,
-          bytes,
-          file.type || 'image/png'
-        );
-        uploadedRefs.push(toStorageRef(MEDIA_BUCKET, objectKey));
-      }
-    } catch (uploadErr) {
-      await Promise.allSettled(
-        uploadedRefs.map((ref) => deleteStorageRef(ref))
-      );
-      throw uploadErr;
-    }
+    const uploadedRefs: string[] = uploadTokens.map((token) => {
+      const receipt = verifyUploadReceipt(token, currentUser.id, 'post-image');
+      return toStorageRef(receipt.bucket, receipt.path);
+    });
     const savedImageRef = uploadedRefs[0] ?? null;
 
     let initialStatus: string | null = null;

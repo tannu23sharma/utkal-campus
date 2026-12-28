@@ -91,7 +91,7 @@ INSERT INTO courses (id, code, name, short_name, department_id, programme_type, 
 (47, 'CRS-MSC-ENV',      'M.Sc. in Environmental Science',                                'M.Sc. Env. Science',   32, 'SFC',          true),
 (48, 'CRS-MJMC',         'M.A. in Journalism and Mass Communication',                     'MJMC',                 33, 'SFC',          true);
 
--- 1. Users (password for dev accounts: "Password123!")
+-- 1. Users
 INSERT INTO users (
     id, campus_id, username, email,
     full_name, bio, department_id, course_id,

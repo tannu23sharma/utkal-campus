@@ -8,8 +8,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const origin =
-    process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+  const origin = (process.env.APP_URL ?? '').replace(/\/$/, '');
   try {
     const meta = await resolveOgMeta(`/announcements/${id}`, origin);
     return {

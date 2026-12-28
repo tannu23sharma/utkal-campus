@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { ApiError } from './errors';
 import { getSupabaseAdmin, getSupabaseUrl } from './supabase';
 
@@ -136,6 +137,119 @@ function setCachedSignedUrl(
     url,
     expiresAt: Date.now() + cacheSeconds * 1000,
   });
+}
+
+export async function createSignedUploadUrl(
+  bucket: string,
+  objectKey: string
+): Promise<{ signedUrl: string; token: string; path: string }> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUploadUrl(objectKey, { upsert: false });
+  if (error || !data?.signedUrl || !data?.token || !data?.path) {
+    throw new ApiError(500, 'UNKNOWN', "Couldn't prepare file upload.");
+  }
+  return {
+    signedUrl: data.signedUrl,
+    token: data.token,
+    path: data.path,
+  };
+}
+
+export type UploadPurpose =
+  | 'resource'
+  | 'resource-preview'
+  | 'post-image'
+  | 'comment-media';
+
+export interface UploadReceiptPayload {
+  userId: number;
+  bucket: string;
+  path: string;
+  purpose: UploadPurpose;
+  contentType: string;
+  sizeBytes: number;
+  originalName: string;
+  exp: number;
+}
+
+function getUploadReceiptSecret(): string {
+  const secret = (
+    process.env.JWT_SECRET ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
+  if (!secret) {
+    throw new ApiError(500, 'UNKNOWN');
+  }
+  return secret;
+}
+
+export function signUploadReceipt(
+  payload: Omit<UploadReceiptPayload, 'exp'>,
+  ttlSeconds: number = 900
+): string {
+  const fullPayload: UploadReceiptPayload = {
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString(
+    'base64url'
+  );
+  const sig = crypto
+    .createHmac('sha256', getUploadReceiptSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyUploadReceipt(
+  token: string,
+  expectedUserId: number,
+  expectedPurpose: UploadPurpose
+): UploadReceiptPayload {
+  if (typeof token !== 'string' || !token.includes('.')) {
+    throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid upload token.');
+  }
+  const [encoded, sig] = token.split('.');
+  if (!encoded || !sig) {
+    throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid upload token.');
+  }
+  const expectedSig = crypto
+    .createHmac('sha256', getUploadReceiptSecret())
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (
+    sigBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(sigBuf, expectedBuf)
+  ) {
+    throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid upload token.');
+  }
+  let parsed: UploadReceiptPayload;
+  try {
+    parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8')
+    ) as UploadReceiptPayload;
+  } catch {
+    throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid upload token.');
+  }
+  if (parsed.exp < Math.floor(Date.now() / 1000)) {
+    throw new ApiError(
+      400,
+      'VALIDATION_FAILED',
+      'Upload link expired. Please try again.'
+    );
+  }
+  if (parsed.userId !== expectedUserId) {
+    throw new ApiError(403, 'ACCESS_DENIED');
+  }
+  if (parsed.purpose !== expectedPurpose) {
+    throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid upload token.');
+  }
+  return parsed;
 }
 
 export async function createSignedUrl(

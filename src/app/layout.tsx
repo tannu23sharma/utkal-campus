@@ -5,7 +5,7 @@ import './globals.css';
 const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.APP_URL || 'http://localhost:3000'),
+  metadataBase: process.env.APP_URL ? new URL(process.env.APP_URL) : undefined,
   ...(googleSiteVerification
     ? { verification: { google: googleSiteVerification } }
     : {}),
