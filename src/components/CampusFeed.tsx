@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from "@/lib/navigation";
 import ConfirmModal from './ConfirmModal';
 import api from "@/lib/apiClient";
+import { uploadFileDirectly } from '@/lib/directUpload';
 import type { PostItem } from '@/types/campus';
 import PostCard from './PostCard';
 import { PostListSkeleton } from './Skeletons';
@@ -117,18 +118,24 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
         e.preventDefault();
         setSubmitting(true);
         try {
-            const formData = new FormData();
-            formData.append('title', title);
-            formData.append('content', content);
-            formData.append('category', postCategory);
-            formData.append('visibility', postVisibility);
-            formData.append('anonymous', String(anonymous));
+            const uploadTokens: string[] = [];
             if (imageFile) {
                 const preparedImage = await compressForUpload(imageFile);
-                formData.append('image', preparedImage);
+                const uploaded = await uploadFileDirectly({
+                    purpose: 'post-image',
+                    file: preparedImage,
+                });
+                uploadTokens.push(uploaded.uploadToken);
             }
 
-            await api.post('/posts', formData);
+            await api.post('/posts', {
+                title,
+                content,
+                category: postCategory,
+                visibility: postVisibility,
+                anonymous,
+                uploadTokens,
+            });
             setTitle('');
             setContent('');
             setAnonymous(false);

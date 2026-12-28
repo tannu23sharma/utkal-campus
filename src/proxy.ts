@@ -7,8 +7,6 @@ const PUBLIC_API_PREFIXES = [
   '/api/departments',
   '/api/og',
   '/api/link-preview',
-  '/api/auth/login',
-  '/api/auth/register',
   '/api/auth/confirm-email',
   '/api/auth/resend-confirmation',
   '/api/auth/supabase',

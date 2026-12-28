@@ -130,12 +130,10 @@ export default function Settings() {
 
   const [security, setSecurity] = useState<{
     email: string;
-    hasPassword: boolean;
     identities: SecurityIdentity[];
     loading: boolean;
   }>({
     email: '',
-    hasPassword: true,
     identities: [],
     loading: true,
   });
@@ -149,10 +147,7 @@ export default function Settings() {
     handledLinkParamsRef.current = true;
     const linked = searchParams.get('linked');
     const linkError = searchParams.get('linkError');
-    const passwordUpdated = searchParams.get('passwordUpdated');
-    if (passwordUpdated) {
-      toast.success('Password updated.');
-    } else if (linked) {
+    if (linked) {
       const label =
         OAUTH_PROVIDERS.find((p) => p.id === linked)?.name || linked;
       toast.success(`${label} account connected.`);
@@ -179,7 +174,6 @@ export default function Settings() {
         if (cancelled) return;
         setSecurity({
           email: data.email || '',
-          hasPassword: Boolean(data.hasPassword),
           identities: Array.isArray(data.identities) ? data.identities : [],
           loading: false,
         });
@@ -194,11 +188,7 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
-    if (
-      !searchParams.get('linked') &&
-      !searchParams.get('linkError') &&
-      !searchParams.get('passwordUpdated')
-    )
+    if (!searchParams.get('linked') && !searchParams.get('linkError'))
       return;
     setSearchParams({});
   }, [searchParams, setSearchParams]);
@@ -290,9 +280,7 @@ export default function Settings() {
 
   const handleUnlinkProvider = async (providerId: string) => {
     if (busyProvider) return;
-    const activeMethods =
-      (security.hasPassword ? 1 : 0) + security.identities.length;
-    if (activeMethods <= 1) {
+    if (security.identities.length <= 1) {
       toast.error(LOCKOUT_MESSAGE);
       return;
     }
@@ -303,7 +291,6 @@ export default function Settings() {
       );
       setSecurity({
         email: data.email || security.email,
-        hasPassword: Boolean(data.hasPassword),
         identities: Array.isArray(data.identities) ? data.identities : [],
         loading: false,
       });
@@ -315,33 +302,7 @@ export default function Settings() {
     }
   };
 
-  const handleUnlinkPassword = async () => {
-    if (busyProvider) return;
-    const activeMethods =
-      (security.hasPassword ? 1 : 0) + security.identities.length;
-    if (activeMethods <= 1) {
-      toast.error(LOCKOUT_MESSAGE);
-      return;
-    }
-    setBusyProvider('password');
-    try {
-      const { data } = await api.delete('/auth/security/password');
-      setSecurity({
-        email: data.email || security.email,
-        hasPassword: Boolean(data.hasPassword),
-        identities: Array.isArray(data.identities) ? data.identities : [],
-        loading: false,
-      });
-      toast.success(data.message || 'Password sign-in disabled.');
-    } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, "Couldn't turn off password sign-in."));
-    } finally {
-      setBusyProvider(null);
-    }
-  };
-
-  const activeMethodCount =
-    (security.hasPassword ? 1 : 0) + security.identities.length;
+  const activeMethodCount = security.identities.length;
 
   const currentVisibilityLabel =
     VISIBILITY_OPTIONS.find((o) => o.value === privacy.scope)?.label ||

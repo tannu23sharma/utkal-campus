@@ -11,6 +11,7 @@ import {
 import type { SyntheticEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from "@/lib/navigation";
+import { uploadFileDirectly } from '@/lib/directUpload';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -404,23 +405,30 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                 } else {
                     setStatus(preparedPhotos.length > 0 ? 'uploading' : 'publishing');
                     setProgress(2);
-                    const formData = new FormData();
-                    formData.append('title', fullTitle);
-                    formData.append('content', fullContent);
-                    formData.append('category', category);
-                    formData.append('visibility', visibility);
-                    if (tagValue) {
-                        formData.append('tag', tagValue);
+                    const uploadTokens: string[] = [];
+                    for (let i = 0; i < preparedPhotos.length; i += 1) {
+                        const file = preparedPhotos[i];
+                        const uploaded = await uploadFileDirectly({
+                            purpose: 'post-image',
+                            file,
+                            onProgress: (pct) => {
+                                const base = (i / preparedPhotos.length) * 85;
+                                const slice = (pct / 100) * (85 / preparedPhotos.length);
+                                setProgress(Math.round(base + slice));
+                            },
+                        });
+                        uploadTokens.push(uploaded.uploadToken);
                     }
-                    if (issuedByValue) {
-                        formData.append('issuedBy', issuedByValue);
-                    }
-                    for (const file of preparedPhotos) {
-                        formData.append('images', file);
-                    }
-                    await api.post('/posts', formData, {
-                        headers: { 'Content-Type': 'multipart/form-data' },
-                        onUploadProgress: (pct) => setProgress(pct),
+                    setStatus('publishing');
+                    setProgress(90);
+                    await api.post('/posts', {
+                        title: fullTitle,
+                        content: fullContent,
+                        category,
+                        visibility,
+                        ...(tagValue ? { tag: tagValue } : {}),
+                        ...(issuedByValue ? { issuedBy: issuedByValue } : {}),
+                        uploadTokens,
                     });
                     setProgress(100);
                 }

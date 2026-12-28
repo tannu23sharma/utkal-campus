@@ -8,8 +8,7 @@ export async function generateMetadata({
   params: Promise<{ postId: string }>;
 }): Promise<Metadata> {
   const { postId } = await params;
-  const origin =
-    process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+  const origin = (process.env.APP_URL ?? '').replace(/\/$/, '');
   try {
     const meta = await resolveOgMeta(`/lost-found/${postId}`, origin);
     return {

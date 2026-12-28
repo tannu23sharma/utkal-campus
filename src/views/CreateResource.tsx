@@ -7,6 +7,7 @@ import {
   UploadLinearIcon,
 } from '@solar-icons/react';
 import api from '@/lib/apiClient';
+import { uploadFileDirectly } from '@/lib/directUpload';
 import CourseSelect from '../components/CourseSelect';
 import YearDialer from '../components/YearDialer';
 import { FloatingInput } from '../components/FloatingField';
@@ -188,26 +189,53 @@ export default function CreateResource({
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 120000);
         try {
-          const formData = new FormData();
-          formData.append('file', payload.file);
-          if (payload.previewFile) {
-            formData.append('previewImage', payload.previewFile);
-          }
-          if (payload.pageCount && payload.pageCount > 0) {
-            formData.append('pageCount', String(payload.pageCount));
-          }
-          formData.append('title', payload.title);
-          formData.append('courseId', payload.courseId);
-          formData.append('subjectName', payload.subjectName);
-          formData.append('type', payload.type);
-          formData.append('semester', payload.semester);
-          formData.append('academicYear', payload.academicYear);
-
-          await api.post('/resources', formData, {
+          const resourceUpload = await uploadFileDirectly({
+            purpose: 'resource',
+            file: payload.file,
+            courseId: Number(payload.courseId),
+            subjectName: payload.subjectName,
+            academicYear: payload.academicYear,
             signal: controller.signal,
-            timeout: 120000,
-            onUploadProgress: (pct) => setProgress(pct),
+            onProgress: (pct) => setProgress(Math.round(pct * (payload.previewFile ? 0.6 : 0.9))),
           });
+
+          let previewUploadToken: string | null = null;
+          if (payload.previewFile) {
+            const previewUpload = await uploadFileDirectly({
+              purpose: 'resource-preview',
+              file: payload.previewFile,
+              courseId: Number(payload.courseId),
+              subjectName: payload.subjectName,
+              academicYear: payload.academicYear,
+              publicId: resourceUpload.publicId,
+              signal: controller.signal,
+              onProgress: (pct) => setProgress(60 + Math.round(pct * 0.3)),
+            });
+            previewUploadToken = previewUpload.uploadToken;
+          }
+
+          await api.post(
+            '/resources',
+            {
+              title: payload.title,
+              courseId: Number(payload.courseId),
+              subjectName: payload.subjectName,
+              type: payload.type,
+              semester: Number(payload.semester),
+              academicYear: payload.academicYear,
+              pageCount:
+                payload.pageCount && payload.pageCount > 0
+                  ? payload.pageCount
+                  : null,
+              fileUploadToken: resourceUpload.uploadToken,
+              previewUploadToken,
+              publicId: resourceUpload.publicId ?? null,
+            },
+            {
+              signal: controller.signal,
+              timeout: 120000,
+            }
+          );
           setProgress(100);
         } finally {
           clearTimeout(timeoutId);

@@ -18,7 +18,7 @@ tsconfig.tsbuildinfo
 .env.*
 !.env.example
 
-uploads/
+/uploads/
 
 # Editor directories and files
 .vscode/*

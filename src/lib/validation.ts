@@ -152,13 +152,3 @@ export function normalizeSlugParam(
 export function generatePublicId(): string {
   return crypto.randomUUID().replace(/-/g, '').slice(0, 12);
 }
-
-export function isStrongPassword(password: string | null | undefined): boolean {
-  if (!password || password.length < 8) return false;
-  return (
-    /[a-z]/.test(password) &&
-    /[A-Z]/.test(password) &&
-    /[0-9]/.test(password) &&
-    /[^A-Za-z0-9]/.test(password)
-  );
-}

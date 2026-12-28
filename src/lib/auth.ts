@@ -1,4 +1,3 @@
-import bcrypt from 'bcryptjs';
 import { eq, ilike } from 'drizzle-orm';
 import type { NextRequest } from 'next/server';
 import { courses, db, departments, users } from '@/db';
@@ -219,18 +218,6 @@ export async function getCurrentUser(req: NextRequest): Promise<DbUser> {
     throw new ApiError(403, 'ACCESS_DENIED');
   }
   return user;
-}
-
-export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 10);
-}
-
-export async function verifyPassword(
-  rawPassword: string,
-  hashedPassword: string | null | undefined
-): Promise<boolean> {
-  if (!hashedPassword) return false;
-  return bcrypt.compare(rawPassword, hashedPassword);
 }
 
 export interface SupabaseAuthUser {

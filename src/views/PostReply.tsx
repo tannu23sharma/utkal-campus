@@ -7,6 +7,7 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import api from "@/lib/apiClient";
+import { uploadFileDirectly } from '@/lib/directUpload';
 import type { MediaAttachment, PostItem, UserProfile } from '@/types/campus';
 import { formatRelativeTime } from '../utils/formatTime';
 import { tiptapToMarkdown } from '../utils/tiptapMarkdown';
@@ -169,12 +170,22 @@ export default function PostReply() {
                 const preparedFiles = await Promise.all(
                     attachments.map((a) => compressForUpload(a.file))
                 );
-                const formData = new FormData();
-                preparedFiles.forEach((f) => formData.append('files', f));
+                const directUploads = await Promise.all(
+                    preparedFiles.map((file) =>
+                        uploadFileDirectly({
+                            purpose: 'comment-media',
+                            file,
+                            postId,
+                        })
+                    )
+                );
                 const { data } = await api.post<MediaAttachment[]>(
                     `/posts/${postId}/comments/media`,
-                    formData,
-                    { headers: { 'Content-Type': 'multipart/form-data' } }
+                    {
+                        uploads: directUploads.map((u) => ({
+                            uploadToken: u.uploadToken,
+                        })),
+                    }
                 );
                 uploadedMedia = data;
             }
