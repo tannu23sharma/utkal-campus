@@ -44,6 +44,7 @@ export async function GET(
           'Content-Type': mediaType,
           'Content-Disposition': `inline; filename="${safeName}"`,
           'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, max-age=3600, stale-while-revalidate=86400',
         },
       });
     }
@@ -72,6 +73,7 @@ export async function GET(
         'Content-Type': mediaType,
         'Content-Disposition': `inline; filename="${safeName}"`,
         'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, max-age=3600, stale-while-revalidate=86400',
       },
     });
   } catch (err) {

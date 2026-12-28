@@ -8,6 +8,7 @@ export interface ApiRequestOptions {
   headers?: Record<string, string>;
   timeout?: number;
   signal?: AbortSignal;
+  onUploadProgress?: (percent: number) => void;
 }
 
 export interface ApiResponse<T = any> {
@@ -139,20 +140,171 @@ async function request<T = any>(
   }
 }
 
+function uploadWithProgress<T = any>(
+  method: string,
+  path: string,
+  body: FormData,
+  options: ApiRequestOptions = {}
+): Promise<ApiResponse<T>> {
+  const url = buildUrl(path, options.params);
+  return new Promise<ApiResponse<T>>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url, true);
+    xhr.timeout = options.timeout ?? 120000;
+
+    if (typeof window !== 'undefined') {
+      const token = localStorage.getItem('token');
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+    }
+    if (options.headers) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        if (k.toLowerCase() !== 'content-type') {
+          xhr.setRequestHeader(k, v);
+        }
+      }
+    }
+
+    const onAbort = () => xhr.abort();
+    if (options.signal) {
+      if (options.signal.aborted) {
+        xhr.abort();
+      } else {
+        options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (!options.onUploadProgress) return;
+      if (evt.lengthComputable && evt.total > 0) {
+        const pct = Math.min(95, Math.max(1, Math.round((evt.loaded / evt.total) * 95)));
+        options.onUploadProgress(pct);
+      }
+    };
+
+    const cleanup = () => {
+      if (options.signal) {
+        options.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    xhr.onload = () => {
+      cleanup();
+      let data: unknown = null;
+      const ct = xhr.getResponseHeader('content-type') || '';
+      if (xhr.status !== 204 && xhr.responseText) {
+        if (ct.includes('application/json')) {
+          try {
+            data = JSON.parse(xhr.responseText);
+          } catch {
+            data = null;
+          }
+        } else {
+          data = xhr.responseText;
+        }
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve({ data: data as T, status: xhr.status });
+        return;
+      }
+      const err = new ApiClientError('Request failed');
+      err.config = { url: path };
+      err.response = {
+        status: xhr.status,
+        data:
+          data && typeof data === 'object'
+            ? (data as Record<string, unknown>)
+            : {},
+      };
+      const safe = normalizeApiError(err);
+      err.safeError = safe;
+      err.response.data = {
+        ...err.response.data,
+        code: (err.response.data.code as string) || safe.code,
+        message: safe.message,
+        error: safe.message,
+      };
+      reject(err);
+    };
+
+    xhr.onerror = () => {
+      cleanup();
+      const err = new ApiClientError('Network error');
+      err.config = { url: path };
+      err.safeError = normalizeApiError(new TypeError('Failed to fetch'));
+      reject(err);
+    };
+
+    xhr.ontimeout = () => {
+      cleanup();
+      const err = new ApiClientError('Request timeout');
+      err.config = { url: path };
+      err.safeError = normalizeApiError(new DOMException('Timeout', 'AbortError'));
+      reject(err);
+    };
+
+    xhr.onabort = () => {
+      cleanup();
+      const err = new ApiClientError('Request aborted');
+      err.config = { url: path };
+      err.safeError = normalizeApiError(new DOMException('Aborted', 'AbortError'));
+      reject(err);
+    };
+
+    xhr.send(body);
+  });
+}
+
+const GET_CACHE_TTL: Record<string, number> = {
+  '/me': 30000,
+  '/courses': 300000,
+  '/departments': 300000,
+};
+
+const getResponseCache = new Map<
+  string,
+  { expiresAt: number; response: ApiResponse<unknown> }
+>();
+
 const api = {
   get<T = any>(path: string, options?: ApiRequestOptions) {
-    return request<T>('GET', path, undefined, options);
+    const cleanPath = path.startsWith('/') ? path : `/${path}`;
+    const ttl = GET_CACHE_TTL[cleanPath];
+    const cacheKey = ttl ? buildUrl(cleanPath, options?.params) : null;
+    if (cacheKey) {
+      const hit = getResponseCache.get(cacheKey);
+      if (hit && hit.expiresAt > Date.now()) {
+        return Promise.resolve(hit.response as ApiResponse<T>);
+      }
+    }
+    return request<T>('GET', path, undefined, options).then((res) => {
+      if (cacheKey && ttl) {
+        getResponseCache.set(cacheKey, {
+          expiresAt: Date.now() + ttl,
+          response: res,
+        });
+      }
+      return res;
+    });
   },
   post<T = any>(path: string, body?: unknown, options?: ApiRequestOptions) {
+    getResponseCache.clear();
+    if (body instanceof FormData && options?.onUploadProgress) {
+      return uploadWithProgress<T>('POST', path, body, options);
+    }
     return request<T>('POST', path, body, options);
   },
   put<T = any>(path: string, body?: unknown, options?: ApiRequestOptions) {
+    getResponseCache.clear();
     return request<T>('PUT', path, body, options);
   },
   patch<T = any>(path: string, body?: unknown, options?: ApiRequestOptions) {
+    getResponseCache.clear();
     return request<T>('PATCH', path, body, options);
   },
   delete<T = any>(path: string, options?: ApiRequestOptions) {
+    getResponseCache.clear();
     return request<T>('DELETE', path, undefined, options);
   },
 };

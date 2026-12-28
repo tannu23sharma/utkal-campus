@@ -171,6 +171,18 @@ export function extractBearerToken(req: NextRequest): string | null {
   return cookieToken?.trim() || null;
 }
 
+function isTokenIssuedBeforeAccountCreation(
+  payloadIat: number | undefined,
+  createdAtIso: string
+): boolean {
+  if (typeof payloadIat !== 'number' || !Number.isFinite(payloadIat)) {
+    return false;
+  }
+  const createdAtSeconds = Math.floor(new Date(createdAtIso).getTime() / 1000);
+  if (!Number.isFinite(createdAtSeconds)) return false;
+  return payloadIat + 2 < createdAtSeconds;
+}
+
 export async function getOptionalUser(
   req: NextRequest
 ): Promise<DbUser | null> {
@@ -180,6 +192,9 @@ export async function getOptionalUser(
   if (!payload) return null;
   const user = await findUserByEmail(payload.email);
   if (!user) return null;
+  if (isTokenIssuedBeforeAccountCreation(payload.iat, user.created_at)) {
+    return null;
+  }
   if (await isEmailBanned(user.email)) return null;
   return user;
 }
@@ -195,6 +210,9 @@ export async function getCurrentUser(req: NextRequest): Promise<DbUser> {
   }
   const user = await findUserByEmail(payload.email);
   if (!user) {
+    throw new ApiError(401, 'AUTH_REQUIRED');
+  }
+  if (isTokenIssuedBeforeAccountCreation(payload.iat, user.created_at)) {
     throw new ApiError(401, 'AUTH_REQUIRED');
   }
   if (await isEmailBanned(user.email)) {

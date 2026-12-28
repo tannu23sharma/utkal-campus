@@ -122,7 +122,7 @@ export default function PostPhotos({ images, alt }: PostPhotosProps) {
         <button
           type="button"
           onClick={(e) => openAt(e, 0)}
-          className="mt-3 block max-w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 focus:outline-none min-h-[160px]"
+          className="mt-3 block max-w-full rounded-2xl overflow-hidden focus:outline-none min-h-[160px]"
         >
           <BlurPhoto
             src={cleaned[0]}
@@ -141,7 +141,7 @@ export default function PostPhotos({ images, alt }: PostPhotosProps) {
               key={`${src}-${idx}`}
               type="button"
               onClick={(e) => openAt(e, idx)}
-              className="relative shrink-0 h-60 w-[72%] max-w-[260px] snap-start overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 focus:outline-none"
+              className="relative shrink-0 h-60 w-[72%] max-w-[260px] snap-start overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900 focus:outline-none"
             >
               <BlurPhoto
                 src={src}

@@ -597,18 +597,16 @@ export default function Home() {
                 </div>
             </main>
 
-            {isAuthenticated && activeTab !== 'PROFILE' && (
+            {isAuthenticated && activeTab !== 'PROFILE' && activeTab !== 'REPOSITORY' && !(activeTab === 'HOME' && homeTab === 'RESOURCES') && (
                 <button
                     type="button"
                     onClick={() => {
                         const target =
                             activeTab === 'ANNOUNCEMENTS'
                                 ? '/compose?type=announcement'
-                                : activeTab === 'REPOSITORY'
-                                  ? '/compose?type=resource'
-                                  : activeTab === 'HOME' && homeTab === 'LOST_AND_FOUND'
-                                    ? '/compose?type=lost-found'
-                                    : '/compose?type=post';
+                                : activeTab === 'HOME' && homeTab === 'LOST_AND_FOUND'
+                                  ? '/compose?type=lost-found'
+                                  : '/compose?type=post';
                         navigate(target);
                     }}
                     aria-label="Create"

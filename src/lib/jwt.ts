@@ -49,6 +49,7 @@ async function importHmacKey(): Promise<CryptoKey> {
 export interface JwtUserPayload {
   email: string;
   role: string;
+  iat?: number;
 }
 
 export async function signAppJwt(user: JwtUserPayload): Promise<string> {
@@ -97,6 +98,7 @@ export async function verifyAppJwt(token: string): Promise<JwtUserPayload | null
       sub?: unknown;
       role?: unknown;
       exp?: unknown;
+      iat?: unknown;
     };
     if (typeof payload.sub !== 'string' || !payload.sub) return null;
     if (
@@ -106,7 +108,8 @@ export async function verifyAppJwt(token: string): Promise<JwtUserPayload | null
       return null;
     }
     const role = typeof payload.role === 'string' ? payload.role : 'STUDENT';
-    return { email: payload.sub, role };
+    const iat = typeof payload.iat === 'number' ? payload.iat : undefined;
+    return { email: payload.sub, role, iat };
   } catch {
     return null;
   }

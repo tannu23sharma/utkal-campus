@@ -30,7 +30,12 @@ export async function GET() {
       Array.from(grouped.entries()).map(([faculty, list]) => ({
         faculty,
         departments: list,
-      }))
+      })),
+      {
+        headers: {
+          'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+        },
+      }
     );
   } catch (err) {
     return handleApiError(err);
