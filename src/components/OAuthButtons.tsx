@@ -88,6 +88,7 @@ export default function OAuthButtons({
         provider: supabaseId,
         options: {
           redirectTo: `${window.location.origin}/auth/callback`,
+          skipBrowserRedirect: true,
         },
       });
       if (error || !data?.url) {

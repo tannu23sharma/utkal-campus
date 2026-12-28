@@ -169,7 +169,7 @@ export default function NotificationsPage() {
   }, [safeNotifications]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 select-none">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">

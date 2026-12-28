@@ -201,16 +201,19 @@ export default function UserProfile() {
 
             if (isViewingSelf) {
                 const savedIds = JSON.parse(localStorage.getItem('bookmarkedPosts') || '[]') as number[];
-                if (savedIds.length > 0) {
-                    const { data: allPosts } = await api.get<PostItem[]>('/posts');
-                    nextBookmarks = allPosts.filter((p) => savedIds.includes(p.id));
+                const [postsRes, actRes] = await Promise.all([
+                    savedIds.length > 0
+                        ? api.get<PostItem[]>('/posts')
+                        : Promise.resolve(null),
+                    api.get<ActivityItem[]>('/me/activity'),
+                ]);
+                if (postsRes) {
+                    nextBookmarks = postsRes.data.filter((p) => savedIds.includes(p.id));
                     setBookmarkedPosts(nextBookmarks);
                 } else {
                     setBookmarkedPosts([]);
                 }
-
-                const { data: actData } = await api.get<ActivityItem[]>('/me/activity');
-                nextActivities = Array.isArray(actData) ? actData : [];
+                nextActivities = Array.isArray(actRes.data) ? actRes.data : [];
                 setActivityPosts(nextActivities);
             } else {
                 setBookmarkedPosts([]);
