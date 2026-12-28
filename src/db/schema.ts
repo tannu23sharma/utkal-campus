@@ -1,6 +1,7 @@
 import {
   bigint,
   boolean,
+  index,
   integer,
   pgTable,
   text,
@@ -87,34 +88,42 @@ export const userIdentities = pgTable(
   ]
 );
 
-export const posts = pgTable('posts', {
-  id: bigint('id', { mode: 'number' }).generatedByDefaultAsIdentity().primaryKey(),
-  publicId: varchar('public_id', { length: 255 }).unique(),
-  authorId: bigint('author_id', { mode: 'number' })
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  title: varchar('title', { length: 255 }).notNull(),
-  content: text('content').notNull(),
-  category: varchar('category', { length: 255 }).notNull(),
-  visibility: varchar('visibility', { length: 255 }).notNull(),
-  department: varchar('department', { length: 255 }),
-  targetCourseId: bigint('target_course_id', { mode: 'number' }).references(
-    () => courses.id,
-    { onDelete: 'set null' }
-  ),
-  issuedBy: varchar('issued_by', { length: 255 }),
-  announcementTag: varchar('announcement_tag', { length: 255 }),
-  lostFoundStatus: varchar('lost_found_status', { length: 255 }),
-  anonymous: boolean('anonymous').notNull().default(false),
-  imageUrl: varchar('image_url', { length: 255 }),
-  threadId: varchar('thread_id', { length: 24 }),
-  parentPostId: bigint('parent_post_id', { mode: 'number' }),
-  threadPosition: integer('thread_position'),
-  isRestricted: boolean('is_restricted').notNull().default(false),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const posts = pgTable(
+  'posts',
+  {
+    id: bigint('id', { mode: 'number' }).generatedByDefaultAsIdentity().primaryKey(),
+    publicId: varchar('public_id', { length: 255 }).unique(),
+    authorId: bigint('author_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    title: varchar('title', { length: 255 }).notNull(),
+    content: text('content').notNull(),
+    category: varchar('category', { length: 255 }).notNull(),
+    visibility: varchar('visibility', { length: 255 }).notNull(),
+    department: varchar('department', { length: 255 }),
+    targetCourseId: bigint('target_course_id', { mode: 'number' }).references(
+      () => courses.id,
+      { onDelete: 'set null' }
+    ),
+    issuedBy: varchar('issued_by', { length: 255 }),
+    announcementTag: varchar('announcement_tag', { length: 255 }),
+    lostFoundStatus: varchar('lost_found_status', { length: 255 }),
+    anonymous: boolean('anonymous').notNull().default(false),
+    imageUrl: varchar('image_url', { length: 255 }),
+    threadId: varchar('thread_id', { length: 24 }),
+    parentPostId: bigint('parent_post_id', { mode: 'number' }),
+    threadPosition: integer('thread_position'),
+    isRestricted: boolean('is_restricted').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index('idx_posts_category_created_at').on(t.category, t.createdAt),
+    index('idx_posts_author_created').on(t.authorId, t.createdAt),
+    index('idx_posts_thread_position').on(t.threadId, t.threadPosition),
+  ]
+);
 
 export const postImages = pgTable('post_images', {
   id: bigint('id', { mode: 'number' }).generatedByDefaultAsIdentity().primaryKey(),

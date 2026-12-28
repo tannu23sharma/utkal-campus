@@ -1,6 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from "@/lib/navigation";
-import { AltArrowLeftLinearIcon, SettingsLinearIcon as SettingsIcon } from '@solar-icons/react';
+import {
+    AltArrowLeftLinearIcon,
+    BookmarkBoldIcon,
+    BookmarkLinearIcon,
+    DocumentTextBoldIcon,
+    DocumentTextLinearIcon,
+    FolderWithFilesBoldIcon,
+    FolderWithFilesLinearIcon,
+    HistoryBoldIcon,
+    HistoryLinearIcon,
+    SettingsLinearIcon as SettingsIcon,
+} from '@solar-icons/react';
 import { useSmartBack } from '../utils/useSmartBack';
 import api from "@/lib/apiClient";
 import type { PostItem, UserProfile as UserProfileType } from '@/types/campus';
@@ -79,6 +90,24 @@ export default function UserProfile() {
     const [activityPosts, setActivityPosts] = useState<ActivityItem[]>(() => initialCachedProfile?.activityPosts || []);
     const [loading, setLoading] = useState(() => !initialCachedProfile?.profile);
     const [activeSection, setActiveSection] = useState<ProfileSection>('POSTS');
+    const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+    const [tabIndicator, setTabIndicator] = useState({ left: 0, width: 0, ready: false });
+    useEffect(() => {
+        const updateIndicator = () => {
+            const el = tabRefs.current[activeSection];
+            if (!el) return;
+            setTabIndicator({ left: el.offsetLeft, width: el.offsetWidth, ready: true });
+        };
+        updateIndicator();
+        const raf1 = requestAnimationFrame(updateIndicator);
+        const timer = setTimeout(updateIndicator, 220);
+        window.addEventListener('resize', updateIndicator);
+        return () => {
+            cancelAnimationFrame(raf1);
+            clearTimeout(timer);
+            window.removeEventListener('resize', updateIndicator);
+        };
+    }, [activeSection]);
 
     const [avatarPreview, setAvatarPreview] = useState<string>(() => {
         const stored = JSON.parse(localStorage.getItem('user') || '{}') as Partial<UserProfileType>;
@@ -453,32 +482,61 @@ export default function UserProfile() {
                 </div>
             </div>
 
-            <div className={`grid border-b border-slate-200 dark:border-slate-800 ${isOwnProfile ? 'grid-cols-4' : 'grid-cols-2'}`}>
+            <div role="tablist" aria-label="Profile sections" className="relative flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 px-2">
                 {(
                     [
-                        { key: 'POSTS', label: 'Posts' },
-                        { key: 'UPLOADS', label: 'Uploads' },
+                        { key: 'POSTS', label: 'Posts', Icon: DocumentTextLinearIcon, ActiveIcon: DocumentTextBoldIcon },
+                        { key: 'UPLOADS', label: 'Uploads', Icon: FolderWithFilesLinearIcon, ActiveIcon: FolderWithFilesBoldIcon },
                         ...(isOwnProfile
                             ? [
-                                  { key: 'BOOKMARKS', label: 'Bookmarks' },
-                                  { key: 'ACTIVITIES', label: 'Activities' },
+                                  { key: 'BOOKMARKS', label: 'Bookmarks', Icon: BookmarkLinearIcon, ActiveIcon: BookmarkBoldIcon },
+                                  { key: 'ACTIVITIES', label: 'Activities', Icon: HistoryLinearIcon, ActiveIcon: HistoryBoldIcon },
                               ]
                             : []),
-                    ] as { key: ProfileSection; label: string }[]
-                ).map((tab) => (
-                    <button
-                        key={tab.key}
-                        type="button"
-                        onClick={() => setActiveSection(tab.key)}
-                        className={`w-full py-2.5 text-center text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap ${
-                            activeSection === tab.key
-                                ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                    >
-                        {tab.label}
-                    </button>
-                ))}
+                    ] as const
+                ).map((tab) => {
+                    const active = activeSection === tab.key;
+                    const TabIcon = active ? tab.ActiveIcon : tab.Icon;
+                    return (
+                        <button
+                            key={tab.key}
+                            ref={(el) => {
+                                tabRefs.current[tab.key] = el;
+                            }}
+                            type="button"
+                            role="tab"
+                            aria-label={tab.label}
+                            aria-selected={active}
+                            onClick={() => setActiveSection(tab.key as ProfileSection)}
+                            className={`min-h-[40px] py-2 px-1 inline-flex items-center text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors duration-250 ${
+                                active
+                                    ? 'text-indigo-600 dark:text-indigo-400'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                            }`}
+                        >
+                            <TabIcon className="w-5 h-5 shrink-0" />
+                            <span
+                                className={`grid transition-[grid-template-columns,opacity,margin] duration-250 ease-out ${
+                                    active
+                                        ? 'grid-cols-[1fr] opacity-100 ml-1.5'
+                                        : 'grid-cols-[0fr] opacity-0 ml-0'
+                                }`}
+                            >
+                                <span className="overflow-hidden">{tab.label}</span>
+                            </span>
+                        </button>
+                    );
+                })}
+                {tabIndicator.ready && (
+                    <span
+                        aria-hidden="true"
+                        style={{
+                            width: tabIndicator.width,
+                            transform: `translateX(${tabIndicator.left}px)`,
+                        }}
+                        className="pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400 transition-[transform,width] duration-250 ease-out"
+                    />
+                )}
             </div>
 
             {activeSection === 'POSTS' ? (

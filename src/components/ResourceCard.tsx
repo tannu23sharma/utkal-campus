@@ -5,6 +5,7 @@ import { DownloadLinearIcon } from '@solar-icons/react';
 import type { ResourceItem } from '@/types/campus';
 import ActionBar from './ActionBar';
 import Avatar from './Avatar';
+import { ContentCardMenu } from './ContentCard';
 import { readStorageJson } from '../utils/storage';
 import { getItemShareUrl } from '../utils/shareUrl';
 import { resourcePath } from '../utils/routes';
@@ -110,18 +111,19 @@ export default function ResourceCard({
                   ⋮
                 </button>
                 {showMenu && (
-                  <div className="absolute right-0 mt-1 w-32 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMenu(false);
-                        onDelete?.();
-                      }}
-                      className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  <ContentCardMenu
+                    items={[
+                      {
+                        id: 'delete',
+                        label: 'Delete',
+                        tone: 'danger',
+                        onSelect: () => {
+                          setShowMenu(false);
+                          onDelete?.();
+                        },
+                      },
+                    ]}
+                  />
                 )}
               </div>
             )}

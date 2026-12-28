@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from "@/lib/navigation";
 import { useDismiss } from '../hooks/useDismiss';
-import { AltArrowDownLinearIcon, AltArrowLeftLinearIcon, AltArrowUpLinearIcon, ArrowUpLinearIcon, BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MapPointLinearIcon, MenuDotsLinearIcon, ShareLinearIcon } from '@solar-icons/react';
+import { AltArrowDownLinearIcon, AltArrowLeftLinearIcon, AltArrowUpLinearIcon, ArrowUpLinearIcon, BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MenuDotsBoldIcon, ShareLinearIcon } from '@solar-icons/react';
 import api from "@/lib/apiClient";
 import type { CommentItem, PostItem } from '@/types/campus';
 import { formatExactDateTime, formatRelativeTime } from '../utils/formatTime';
@@ -12,8 +12,8 @@ import { extractUrlsAndTrim } from '../utils/extractFirstUrl';
 import ConfirmModal from '../components/ConfirmModal';
 import UrlPreviewCard from '../components/UrlPreviewCard';
 import Avatar from '../components/Avatar';
+import { ContentCardMenu, type ContentCardMenuItem } from '../components/ContentCard';
 import InlineAuthorRow from '../components/InlineAuthorRow';
-import { classifyNotice } from '../utils/classifyNotice';
 import { DEFAULT_OG, useOgMeta } from '../utils/ogMeta';
 import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
@@ -21,6 +21,7 @@ import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/lostFound';
 import { getApiErrorMessage } from '../utils/errorCatalog';
 import { clearFeedCache } from '../utils/feedCache';
 import PostPhotos from '../components/PostPhotos';
+import PostEmbedBox from '../components/PostEmbedBox';
 
 interface ReplyTarget {
     commentId: number;
@@ -45,9 +46,9 @@ export default function PostDetail() {
                   type: 'article',
                   tabTitle:
                       post.category === 'ANNOUNCEMENT'
-                          ? 'Announcement'
+                          ? 'Notice'
                           : post.category === 'LOST_AND_FOUND'
-                            ? 'Lost & Found'
+                            ? 'Claim Desk'
                             : 'Post',
               }
             : DEFAULT_OG
@@ -637,50 +638,54 @@ export default function PostDetail() {
                 aria-label={label}
                 className="w-6 h-5 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
             >
-                <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
+                <MenuDotsBoldIcon className="w-4 h-4 rotate-90" />
             </button>
             {openCommentMenuId === item.id && (
-                <div className="absolute right-0 top-8 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                    {item.content && (
-                        <button
-                            type="button"
-                            onClick={async () => {
-                                setOpenCommentMenuId(null);
-                                if (navigator.clipboard) {
-                                    await navigator.clipboard.writeText(item.content);
-                                    toast.success('Copied.');
-                                }
-                            }}
-                            className="w-full text-left px-3.5 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                        >
-                            Copy text
-                        </button>
-                    )}
-                    {item.isAuthor && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setOpenCommentMenuId(null);
-                                handleDeleteComment(item.id);
-                            }}
-                            className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                        >
-                            Delete comment
-                        </button>
-                    )}
-                    {!item.isAuthor && isSuperAdmin && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setOpenCommentMenuId(null);
-                                handleDeleteComment(item.id);
-                            }}
-                            className="w-full text-left px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                        >
-                            Delete as Admin
-                        </button>
-                    )}
-                </div>
+                <ContentCardMenu
+                    items={[
+                        ...(item.content
+                            ? [
+                                  {
+                                      id: 'copy-text',
+                                      label: 'Copy text',
+                                      onSelect: async () => {
+                                          setOpenCommentMenuId(null);
+                                          if (navigator.clipboard) {
+                                              await navigator.clipboard.writeText(item.content);
+                                              toast.success('Copied.');
+                                          }
+                                      },
+                                  },
+                              ]
+                            : []),
+                        ...(item.isAuthor
+                            ? [
+                                  {
+                                      id: 'delete-comment',
+                                      label: 'Delete comment',
+                                      tone: 'danger' as const,
+                                      onSelect: () => {
+                                          setOpenCommentMenuId(null);
+                                          handleDeleteComment(item.id);
+                                      },
+                                  },
+                              ]
+                            : []),
+                        ...(!item.isAuthor && isSuperAdmin
+                            ? [
+                                  {
+                                      id: 'delete-comment-admin',
+                                      label: 'Delete as Admin',
+                                      tone: 'danger' as const,
+                                      onSelect: () => {
+                                          setOpenCommentMenuId(null);
+                                          handleDeleteComment(item.id);
+                                      },
+                                  },
+                              ]
+                            : []),
+                    ]}
+                />
             )}
         </div>
     );
@@ -727,9 +732,9 @@ export default function PostDetail() {
 
     const backLabel =
         location.pathname.startsWith('/announcements') || post?.category === 'ANNOUNCEMENT'
-            ? 'Back to Announcements'
+            ? 'Back to Notices'
             : post?.category === 'LOST_AND_FOUND'
-              ? 'Back to Lost & Found'
+              ? 'Back to Claim Desk'
               : 'Back to Posts';
 
     return (
@@ -825,119 +830,70 @@ export default function PostDetail() {
                                     aria-label="Post options"
                                     className="w-8 h-8 -mr-1.5 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition shrink-0"
                                 >
-                                    <MenuDotsLinearIcon className="w-4 h-4 rotate-90" />
+                                    <MenuDotsBoldIcon className="w-4 h-4 rotate-90" />
                                 </button>
                                 {menuOpen && (
-                                    <div className="absolute right-0 mt-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 py-1 text-xs">
-                                        {isPostAuthor ? (
-                                            <>
-                                                {isLostFound && post.lostFoundStatus !== 'RESOLVED' && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setMenuOpen(false);
-                                                            setConfirmResolveOpen(true);
-                                                        }}
-                                                        className="w-full text-left px-3 py-2 text-emerald-600 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                    >
-                                                        Mark as resolved
-                                                    </button>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setMenuOpen(false);
-                                                        setConfirmDeletePostOpen(true);
-                                                    }}
-                                                    className="w-full text-left px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                >
-                                                    Delete
-                                                </button>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <button
-                                                    type="button"
-                                                    onClick={async () => {
-                                                        setMenuOpen(false);
-                                                        if (navigator.clipboard) {
-                                                            await navigator.clipboard.writeText(window.location.href);
-                                                            toast.success('Link copied.');
-                                                        }
-                                                    }}
-                                                    className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                >
-                                                    Copy Link
-                                                </button>
-                                                {isSuperAdmin && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setMenuOpen(false);
-                                                            setConfirmDeletePostOpen(true);
-                                                        }}
-                                                        className="w-full text-left px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                    >
-                                                        Delete as Admin
-                                                    </button>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setMenuOpen(false);
-                                                        toast.info('Post reported.');
-                                                    }}
-                                                    className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                >
-                                                    Report
-                                                </button>
-                                            </>
-                                        )}
-                                    </div>
+                                    <ContentCardMenu
+                                        items={
+                                            isPostAuthor
+                                                ? ([
+                                                      ...(isLostFound && post.lostFoundStatus !== 'RESOLVED'
+                                                          ? [
+                                                                {
+                                                                    id: 'resolve',
+                                                                    label: 'Mark as resolved',
+                                                                    tone: 'success' as const,
+                                                                    onSelect: () => {
+                                                                        setMenuOpen(false);
+                                                                        setConfirmResolveOpen(true);
+                                                                    },
+                                                                },
+                                                            ]
+                                                          : []),
+                                                      {
+                                                          id: 'delete',
+                                                          label: 'Delete',
+                                                          tone: 'danger' as const,
+                                                          onSelect: () => {
+                                                              setMenuOpen(false);
+                                                              setConfirmDeletePostOpen(true);
+                                                          },
+                                                      },
+                                                  ] satisfies ContentCardMenuItem[])
+                                                : ([
+                                                      ...(isSuperAdmin
+                                                          ? [
+                                                                {
+                                                                    id: 'delete-admin',
+                                                                    label: 'Delete as Admin',
+                                                                    tone: 'danger' as const,
+                                                                    onSelect: () => {
+                                                                        setMenuOpen(false);
+                                                                        setConfirmDeletePostOpen(true);
+                                                                    },
+                                                                },
+                                                            ]
+                                                          : []),
+                                                      {
+                                                          id: 'report',
+                                                          label: 'Report',
+                                                          tone: 'danger' as const,
+                                                          onSelect: () => {
+                                                              setMenuOpen(false);
+                                                              toast.info('Post reported.');
+                                                          },
+                                                      },
+                                                  ] satisfies ContentCardMenuItem[])
+                                        }
+                                    />
                                 )}
                             </div>
                         </div>
 
-                        {post.category === 'ANNOUNCEMENT' && (() => {
-                            const annMeta = post.meta || classifyNotice(post);
-                            return (
-                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                    <span className="uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold">
-                                        {annMeta.category}
-                                    </span>
-                                    {annMeta.scope && (
-                                        <>
-                                            <span>·</span>
-                                            <span>{annMeta.scope}</span>
-                                        </>
-                                    )}
-                                    {annMeta.isPinned && (
-                                        <>
-                                            <span>·</span>
-                                            <span className="text-indigo-600 dark:text-indigo-400 font-medium">
-                                                Pinned
-                                            </span>
-                                        </>
-                                    )}
-                                </div>
-                            );
-                        })()}
                         {lfDetails && lfStyle ? (
                             <div className="space-y-1.5">
-                                <h2 className="text-[17px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 mr-2 align-middle rounded-full text-[11px] font-semibold whitespace-nowrap ${lfStyle.badge}`}>
-                                        <lfStyle.Icon className="w-3.5 h-3.5 shrink-0" />
-                                        <span>{lfStyle.label}</span>
-                                    </span>
-                                    {lfDetails.itemName}
-                                </h2>
-                                {lfDetails.location && (
-                                    <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 min-w-0">
-                                        <MapPointLinearIcon className="w-3.5 h-3.5 shrink-0" />
-                                        <span className="truncate">{lfDetails.location}</span>
-                                    </div>
-                                )}
                                 {lfDetails.messageBody && renderSafeMarkdown(lfDetails.messageBody, 'text-slate-700 dark:text-slate-300')}
+                                <PostEmbedBox post={post} />
                                 {((post.imageUrls && post.imageUrls.length > 0) || post.imageUrl) && (
                                     <PostPhotos
                                         images={post.imageUrls && post.imageUrls.length > 0 ? post.imageUrls : [post.imageUrl as string]}
@@ -947,14 +903,14 @@ export default function PostDetail() {
                             </div>
                         ) : (
                             <>
-                                {post.category === 'ANNOUNCEMENT' && post.title && (
-                                    <h2 className="text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">{post.title}</h2>
-                                )}
                                 {(() => {
                                     const { displayText, previewUrl } = extractUrlsAndTrim(post.content);
                                     return (
                                         <>
                                             {displayText && renderSafeMarkdown(displayText, 'text-slate-700 dark:text-slate-300')}
+                                            {post.category === 'ANNOUNCEMENT' && post.title && (
+                                                <PostEmbedBox post={post} />
+                                            )}
                                             {((post.imageUrls && post.imageUrls.length > 0) || post.imageUrl) && (
                                                 <PostPhotos
                                                     images={post.imageUrls && post.imageUrls.length > 0 ? post.imageUrls : [post.imageUrl as string]}
@@ -966,14 +922,6 @@ export default function PostDetail() {
                                     );
                                 })()}
                             </>
-                        )}
-                        {post.category === 'ANNOUNCEMENT' && (post.meta?.issuedBy || post.issuedBy)?.trim() && (
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                                Issued by{' '}
-                                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                                    {(post.meta?.issuedBy || post.issuedBy || '').trim()}
-                                </span>
-                            </div>
                         )}
                         {post.createdAt && (
                             <time dateTime={post.createdAt} className="block text-xs text-slate-500 dark:text-slate-400">
