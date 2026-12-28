@@ -12,7 +12,6 @@ import {
     ChatRoundDotsLinearIcon,
     HeartBoldIcon,
     HeartLinearIcon,
-    MapPointLinearIcon,
     MenuDotsBoldIcon,
     ShareLinearIcon,
 } from '@solar-icons/react';
@@ -28,6 +27,7 @@ import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
 import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/lostFound';
 import PostPhotos from './PostPhotos';
+import PostEmbedBox from './PostEmbedBox';
 
 const prefetchedPostIds = new Set<number>();
 
@@ -271,24 +271,12 @@ export default function PostCard({
                 <div>
                 {lfDetails && lfStyle ? (
                     <div className="mt-1 space-y-1.5">
-                        <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 mr-2 align-middle rounded-full text-[11px] font-semibold whitespace-nowrap ${lfStyle.badge}`}>
-                                <lfStyle.Icon className="w-3.5 h-3.5 shrink-0" />
-                                <span>{lfStyle.label}</span>
-                            </span>
-                            {lfDetails.itemName}
-                        </h3>
-                        {lfDetails.location && (
-                            <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 min-w-0">
-                                <MapPointLinearIcon className="w-3.5 h-3.5 shrink-0" />
-                                <span className="truncate">{lfDetails.location}</span>
-                            </div>
-                        )}
                         {lfDetails.messageBody && (
                             <div className="line-clamp-3">
                                 {renderSafeMarkdown(lfDetails.messageBody, 'text-slate-700 dark:text-slate-300')}
                             </div>
                         )}
+                        <PostEmbedBox post={post} compact />
                     </div>
                 ) : (
                     (() => {
@@ -300,6 +288,9 @@ export default function PostCard({
                                     <div className={isOversized ? 'line-clamp-6' : ''}>
                                         {renderSafeMarkdown(displayText, 'text-slate-800 dark:text-slate-200')}
                                     </div>
+                                )}
+                                {post.category === 'ANNOUNCEMENT' && post.title && (
+                                    <PostEmbedBox post={post} compact />
                                 )}
                                 {isOversized && (
                                     <button

@@ -218,6 +218,8 @@ CREATE INDEX IF NOT EXISTS idx_posts_thread_id ON posts (thread_id) WHERE thread
 CREATE INDEX IF NOT EXISTS idx_posts_target_course_id ON posts (target_course_id) WHERE target_course_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_post_images_post_sort ON post_images (post_id, sort_order ASC);
 CREATE INDEX IF NOT EXISTS idx_posts_author_created ON posts (author_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_category_created_at ON posts (category, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_thread_position ON posts (thread_id, thread_position) WHERE thread_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_comments_post_created ON comments (post_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_comments_parent_id ON comments (parent_comment_id) WHERE parent_comment_id IS NOT NULL;

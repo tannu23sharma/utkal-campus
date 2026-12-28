@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from "@/lib/navigation";
 import { useDismiss } from '../hooks/useDismiss';
-import { AltArrowDownLinearIcon, AltArrowLeftLinearIcon, AltArrowUpLinearIcon, ArrowUpLinearIcon, BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MapPointLinearIcon, MenuDotsBoldIcon, ShareLinearIcon } from '@solar-icons/react';
+import { AltArrowDownLinearIcon, AltArrowLeftLinearIcon, AltArrowUpLinearIcon, ArrowUpLinearIcon, BookmarkBoldIcon, BookmarkLinearIcon, ChatRoundDotsLinearIcon, HeartBoldIcon, HeartLinearIcon, MenuDotsBoldIcon, ShareLinearIcon } from '@solar-icons/react';
 import api from "@/lib/apiClient";
 import type { CommentItem, PostItem } from '@/types/campus';
 import { formatExactDateTime, formatRelativeTime } from '../utils/formatTime';
@@ -14,7 +14,6 @@ import UrlPreviewCard from '../components/UrlPreviewCard';
 import Avatar from '../components/Avatar';
 import { ContentCardMenu, type ContentCardMenuItem } from '../components/ContentCard';
 import InlineAuthorRow from '../components/InlineAuthorRow';
-import { classifyNotice } from '../utils/classifyNotice';
 import { DEFAULT_OG, useOgMeta } from '../utils/ogMeta';
 import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
@@ -22,6 +21,7 @@ import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/lostFound';
 import { getApiErrorMessage } from '../utils/errorCatalog';
 import { clearFeedCache } from '../utils/feedCache';
 import PostPhotos from '../components/PostPhotos';
+import PostEmbedBox from '../components/PostEmbedBox';
 
 interface ReplyTarget {
     commentId: number;
@@ -46,9 +46,9 @@ export default function PostDetail() {
                   type: 'article',
                   tabTitle:
                       post.category === 'ANNOUNCEMENT'
-                          ? 'Announcement'
+                          ? 'Notice'
                           : post.category === 'LOST_AND_FOUND'
-                            ? 'Lost & Found'
+                            ? 'Claim Desk'
                             : 'Post',
               }
             : DEFAULT_OG
@@ -732,9 +732,9 @@ export default function PostDetail() {
 
     const backLabel =
         location.pathname.startsWith('/announcements') || post?.category === 'ANNOUNCEMENT'
-            ? 'Back to Announcements'
+            ? 'Back to Notices'
             : post?.category === 'LOST_AND_FOUND'
-              ? 'Back to Lost & Found'
+              ? 'Back to Claim Desk'
               : 'Back to Posts';
 
     return (
@@ -890,46 +890,10 @@ export default function PostDetail() {
                             </div>
                         </div>
 
-                        {post.category === 'ANNOUNCEMENT' && (() => {
-                            const annMeta = post.meta || classifyNotice(post);
-                            return (
-                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                    <span className="uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold">
-                                        {annMeta.category}
-                                    </span>
-                                    {annMeta.scope && (
-                                        <>
-                                            <span>·</span>
-                                            <span>{annMeta.scope}</span>
-                                        </>
-                                    )}
-                                    {annMeta.isPinned && (
-                                        <>
-                                            <span>·</span>
-                                            <span className="text-indigo-600 dark:text-indigo-400 font-medium">
-                                                Pinned
-                                            </span>
-                                        </>
-                                    )}
-                                </div>
-                            );
-                        })()}
                         {lfDetails && lfStyle ? (
                             <div className="space-y-1.5">
-                                <h2 className="text-[17px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 mr-2 align-middle rounded-full text-[11px] font-semibold whitespace-nowrap ${lfStyle.badge}`}>
-                                        <lfStyle.Icon className="w-3.5 h-3.5 shrink-0" />
-                                        <span>{lfStyle.label}</span>
-                                    </span>
-                                    {lfDetails.itemName}
-                                </h2>
-                                {lfDetails.location && (
-                                    <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 min-w-0">
-                                        <MapPointLinearIcon className="w-3.5 h-3.5 shrink-0" />
-                                        <span className="truncate">{lfDetails.location}</span>
-                                    </div>
-                                )}
                                 {lfDetails.messageBody && renderSafeMarkdown(lfDetails.messageBody, 'text-slate-700 dark:text-slate-300')}
+                                <PostEmbedBox post={post} />
                                 {((post.imageUrls && post.imageUrls.length > 0) || post.imageUrl) && (
                                     <PostPhotos
                                         images={post.imageUrls && post.imageUrls.length > 0 ? post.imageUrls : [post.imageUrl as string]}
@@ -939,14 +903,14 @@ export default function PostDetail() {
                             </div>
                         ) : (
                             <>
-                                {post.category === 'ANNOUNCEMENT' && post.title && (
-                                    <h2 className="text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">{post.title}</h2>
-                                )}
                                 {(() => {
                                     const { displayText, previewUrl } = extractUrlsAndTrim(post.content);
                                     return (
                                         <>
                                             {displayText && renderSafeMarkdown(displayText, 'text-slate-700 dark:text-slate-300')}
+                                            {post.category === 'ANNOUNCEMENT' && post.title && (
+                                                <PostEmbedBox post={post} />
+                                            )}
                                             {((post.imageUrls && post.imageUrls.length > 0) || post.imageUrl) && (
                                                 <PostPhotos
                                                     images={post.imageUrls && post.imageUrls.length > 0 ? post.imageUrls : [post.imageUrl as string]}
@@ -958,14 +922,6 @@ export default function PostDetail() {
                                     );
                                 })()}
                             </>
-                        )}
-                        {post.category === 'ANNOUNCEMENT' && (post.meta?.issuedBy || post.issuedBy)?.trim() && (
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                                Issued by{' '}
-                                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                                    {(post.meta?.issuedBy || post.issuedBy || '').trim()}
-                                </span>
-                            </div>
                         )}
                         {post.createdAt && (
                             <time dateTime={post.createdAt} className="block text-xs text-slate-500 dark:text-slate-400">

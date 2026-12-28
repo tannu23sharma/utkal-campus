@@ -22,7 +22,13 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
     const toast = useToast();
     const [visibility, setVisibility] = useState('GLOBAL');
     const [category] = useState('');
-    const cacheKey = `${categoryFilter === 'LOST_AND_FOUND' ? 'lost-found' : 'posts'}:${visibility}`;
+    const cacheKey = `${
+        categoryFilter === 'LOST_AND_FOUND'
+            ? 'lost-found'
+            : categoryFilter === 'ANNOUNCEMENT'
+              ? 'announcements'
+              : 'posts'
+    }:${visibility}`;
     const initialCached = getFeedCache(cacheKey) as { items?: PostItem[] } | null;
 
     const [posts, setPosts] = useState<PostItem[]>(() => initialCached?.items || []);
@@ -47,8 +53,8 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
         }
         try {
             const params =
-                categoryFilter === 'LOST_AND_FOUND'
-                    ? { category: 'LOST_AND_FOUND' }
+                categoryFilter === 'LOST_AND_FOUND' || categoryFilter === 'ANNOUNCEMENT'
+                    ? { category: categoryFilter }
                     : undefined;
             const { data } = await api.get<PostItem[]>('/posts', params ? { params } : undefined);
             const list = Array.isArray(data) ? data : [];
@@ -227,6 +233,9 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                 if (categoryFilter === 'LOST_AND_FOUND' && p.category !== 'LOST_AND_FOUND') {
                     return false;
                 }
+                if (categoryFilter === 'ANNOUNCEMENT' && p.category !== 'ANNOUNCEMENT') {
+                    return false;
+                }
                 const q = searchQuery.trim().toLowerCase();
                 if (!q) return true;
                 return (
@@ -243,6 +252,9 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                     {posts
                         .filter((p) => {
                             if (categoryFilter === 'LOST_AND_FOUND' && p.category !== 'LOST_AND_FOUND') {
+                                return false;
+                            }
+                            if (categoryFilter === 'ANNOUNCEMENT' && p.category !== 'ANNOUNCEMENT') {
                                 return false;
                             }
                             const q = searchQuery.trim().toLowerCase();

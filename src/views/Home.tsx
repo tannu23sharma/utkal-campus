@@ -27,7 +27,6 @@ import UnifiedSearchResults from '../components/UnifiedSearchResults';
 import UserProfile from '../components/UserProfile';
 import SearchPage from '../components/SearchPage';
 import NotificationsPage from '../components/NotificationsPage';
-import AnnouncementsPage from '../components/AnnouncementsPage';
 import NotificationBell from '../components/NotificationBell';
 
 const iconProps = {
@@ -199,22 +198,22 @@ export default function Home() {
         if (activeTab === 'PROFILE') return;
         const tabTitle =
             activeTab === 'ANNOUNCEMENTS'
-                ? 'Announcements'
+                ? 'Notices'
                 : activeTab === 'REPOSITORY'
-                  ? 'Resources'
+                  ? 'Academics'
                   : activeTab === 'EXPLORE'
                     ? 'Explore'
                     : activeTab === 'NOTIFICATIONS'
                       ? 'Notifications'
                       : homeTab === 'ANNOUNCEMENTS'
-                        ? 'Announcements'
+                        ? 'Notices'
                         : homeTab === 'RESOURCES'
-                          ? 'Resources'
+                          ? 'Academics'
                           : homeTab === 'LOST_AND_FOUND'
-                            ? 'Lost & Found'
+                            ? 'Claim Desk'
                             : homeTab === 'ALL'
                               ? 'Search'
-                              : 'Feed';
+                              : 'Home';
         applyOgMeta({ ...DEFAULT_OG, tabTitle });
     }, [activeTab, homeTab]);
 
@@ -277,7 +276,7 @@ export default function Home() {
             icon: <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10" />,
         },
         {
-            label: 'Resources',
+            label: 'Academics',
             path: '/resources',
             active: activeTab === 'REPOSITORY',
             icon: <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />,
@@ -561,7 +560,11 @@ export default function Home() {
                             )}
                             {visitedTabs.ANNOUNCEMENTS && (
                                 <div className={homeTab === 'ANNOUNCEMENTS' ? undefined : 'hidden'}>
-                                    <AnnouncementsPage searchQuery={submittedQuery} />
+                                    <CampusFeed
+                                        key="announcements"
+                                        searchQuery={submittedQuery}
+                                        categoryFilter="ANNOUNCEMENT"
+                                    />
                                 </div>
                             )}
                             {visitedTabs.RESOURCES && (
@@ -580,7 +583,13 @@ export default function Home() {
                             )}
                         </div>
                     )}
-                    {activeTab === 'ANNOUNCEMENTS' && <AnnouncementsPage searchQuery={submittedQuery} />}
+                    {activeTab === 'ANNOUNCEMENTS' && (
+                        <CampusFeed
+                            key="announcements-standalone"
+                            searchQuery={submittedQuery}
+                            categoryFilter="ANNOUNCEMENT"
+                        />
+                    )}
                     {activeTab === 'REPOSITORY' && <ResourcesVault />}
                     {activeTab === 'EXPLORE' && <SearchPage />}
                     {activeTab === 'NOTIFICATIONS' && <NotificationsPage />}

@@ -90,9 +90,9 @@ interface AuditResponse {
 
 const CONTENT_TABS: { id: ContentTab; label: string }[] = [
   { id: 'posts', label: 'Posts' },
-  { id: 'announcements', label: 'Announcements' },
-  { id: 'resources', label: 'Resources' },
-  { id: 'lost-found', label: 'Lost & Found' },
+  { id: 'announcements', label: 'Notices' },
+  { id: 'resources', label: 'Academics' },
+  { id: 'lost-found', label: 'Claim Desk' },
   { id: 'comments', label: 'Comments' },
 ];
 
@@ -512,9 +512,9 @@ export default function AdminDashboard() {
   const statCards = [
     { label: 'Users', value: stats.users },
     { label: 'Posts', value: stats.posts },
-    { label: 'Announcements', value: stats.announcements },
-    { label: 'Resources', value: stats.resources },
-    { label: 'Lost & Found', value: stats.lostFound },
+    { label: 'Notices', value: stats.announcements },
+    { label: 'Academics', value: stats.resources },
+    { label: 'Claim Desk', value: stats.lostFound },
     { label: 'Hidden', value: stats.restricted },
     { label: 'Banned', value: stats.banned ?? 0 },
   ];
