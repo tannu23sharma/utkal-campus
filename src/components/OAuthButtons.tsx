@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Provider } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../context/ToastContext';
+import { AUTH_PROVIDERS } from '../lib/authConfig';
 
 function GoogleIcon() {
   return (
@@ -49,21 +50,18 @@ function MicrosoftIcon() {
   );
 }
 
-const PROVIDERS: {
-  id: string;
-  supabaseId: Provider;
-  name: string;
-  Icon: () => React.ReactNode;
-}[] = [
-  { id: 'google', supabaseId: 'google', name: 'Google', Icon: GoogleIcon },
-  { id: 'github', supabaseId: 'github', name: 'GitHub', Icon: GitHubIcon },
-  {
-    id: 'microsoft',
-    supabaseId: 'azure',
-    name: 'Microsoft',
-    Icon: MicrosoftIcon,
-  },
-];
+const PROVIDER_ICONS: Record<string, () => React.ReactNode> = {
+  google: GoogleIcon,
+  github: GitHubIcon,
+  microsoft: MicrosoftIcon,
+};
+
+const PROVIDERS = AUTH_PROVIDERS.filter(
+  (p) => p.enabled && p.showOnLogin
+).map((p) => ({
+  ...p,
+  Icon: PROVIDER_ICONS[p.id],
+}));
 
 export default function OAuthButtons({
   mode = 'signin',
