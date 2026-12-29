@@ -4,6 +4,7 @@ import api from '@/lib/apiClient';
 import type { PostItem, ResourceItem } from '@/types/campus';
 import { formatRelativeTime } from '../utils/formatTime';
 import { getFeedCache, setFeedCache } from '../utils/feedCache';
+import { resourcePath } from '../utils/routes';
 
 interface SearchResultRow {
   key: string;
@@ -180,10 +181,8 @@ export default function UnifiedSearchResults({
         snippet: r.title && subjName !== r.title ? subjName : null,
         createdAt: r.createdAt,
         isPinned: false,
-        to: `/resources/${encodeURIComponent(deptName)}/${encodeURIComponent(
-          yearName
-        )}/${encodeURIComponent(subjName)}`,
-        state: null,
+        to: resourcePath(r),
+        state: { resource: r },
         score,
       });
       });

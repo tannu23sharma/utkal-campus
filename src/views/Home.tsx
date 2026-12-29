@@ -127,6 +127,25 @@ export default function Home() {
     }, [searchOpen, searchFocused]);
 
     useEffect(() => {
+        if (!searchOpen || !searchFocused) return;
+        const vv = window.visualViewport;
+        if (!vv) return;
+        let minHeight = vv.height;
+        const handleResize = () => {
+            if (vv.height < minHeight) {
+                minHeight = vv.height;
+                return;
+            }
+            if (vv.height - minHeight > 120) {
+                setSearchFocused(false);
+                searchInputRef.current?.blur();
+            }
+        };
+        vv.addEventListener('resize', handleResize);
+        return () => vv.removeEventListener('resize', handleResize);
+    }, [searchOpen, searchFocused]);
+
+    useEffect(() => {
         const q = searchQuery.trim().toLowerCase();
         if (!searchOpen || q.length < 2) {
             setSuggestions([]);
