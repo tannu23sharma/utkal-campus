@@ -6,12 +6,6 @@ import {
     Book2LinearIcon,
     BoxMinimalisticBoldIcon,
     BoxMinimalisticLinearIcon,
-    ChatRoundDotsBoldIcon,
-    ChatRoundDotsLinearIcon,
-    DocumentTextBoldIcon,
-    DocumentTextLinearIcon,
-    Home2BoldIcon,
-    Home2LinearIcon,
     MagnifierBoldIcon,
     MagnifierLinearIcon,
     UserLinearIcon,
@@ -30,6 +24,7 @@ import UserProfile from '../components/UserProfile';
 import SearchPage from '../components/SearchPage';
 import NotificationsPage from '../components/NotificationsPage';
 import NotificationBell from '../components/NotificationBell';
+import { NoticeActiveIcon, NoticeIcon, PostActiveIcon, PostIcon } from '../components/icons';
 
 const iconProps = {
     xmlns: 'http://www.w3.org/2000/svg',
@@ -503,8 +498,8 @@ export default function Home() {
                             <div role="tablist" aria-label="Home sections" className="relative flex items-center justify-between gap-4 overflow-x-auto no-scrollbar border-b border-slate-200/50 dark:border-slate-800/50">
                                 {[
                                     ...(submittedQuery ? [{ key: 'ALL', label: 'All', Icon: MagnifierLinearIcon, ActiveIcon: MagnifierBoldIcon }] : []),
-                                    { key: 'POSTS', label: submittedQuery ? 'Posts' : 'Home', Icon: submittedQuery ? ChatRoundDotsLinearIcon : Home2LinearIcon, ActiveIcon: submittedQuery ? ChatRoundDotsBoldIcon : Home2BoldIcon },
-                                    { key: 'ANNOUNCEMENTS', label: 'Notices', Icon: DocumentTextLinearIcon, ActiveIcon: DocumentTextBoldIcon },
+                                    { key: 'POSTS', label: submittedQuery ? 'Posts' : 'Feed', Icon: PostIcon, ActiveIcon: PostActiveIcon },
+                                    { key: 'ANNOUNCEMENTS', label: 'Notices', Icon: NoticeIcon, ActiveIcon: NoticeActiveIcon },
                                     { key: 'LOST_AND_FOUND', label: 'Claim Desk', Icon: BoxMinimalisticLinearIcon, ActiveIcon: BoxMinimalisticBoldIcon },
                                     { key: 'RESOURCES', label: submittedQuery ? 'Resources' : 'Academics', Icon: Book2LinearIcon, ActiveIcon: Book2BoldIcon },
                                 ].map((t) => {
@@ -572,12 +567,16 @@ export default function Home() {
                                 )}
                             </div>
                             </div>
-                            {homeTab === 'ALL' && submittedQuery && (
-                                <UnifiedSearchResults query={submittedQuery} />
-                            )}
+                            {submittedQuery ? (
+                                <UnifiedSearchResults
+                                    query={submittedQuery}
+                                    filter={homeTab}
+                                />
+                            ) : (
+                            <>
                             {visitedTabs.POSTS && (
                                 <div className={homeTab === 'POSTS' ? undefined : 'hidden'}>
-                                    <CampusFeed key="posts" searchQuery={submittedQuery} />
+                                    <CampusFeed key="posts" searchQuery="" />
                                 </div>
                             )}
                             {visitedTabs.ANNOUNCEMENTS && (
@@ -602,6 +601,8 @@ export default function Home() {
                                         categoryFilter="LOST_AND_FOUND"
                                     />
                                 </div>
+                            )}
+                            </>
                             )}
                         </div>
                     )}

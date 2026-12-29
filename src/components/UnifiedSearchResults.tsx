@@ -27,10 +27,19 @@ function toPlainText(value: string): string {
     .trim();
 }
 
+export type SearchResultFilter =
+  | 'ALL'
+  | 'POSTS'
+  | 'ANNOUNCEMENTS'
+  | 'LOST_AND_FOUND'
+  | 'RESOURCES';
+
 export default function UnifiedSearchResults({
   query = '',
+  filter = 'ALL',
 }: {
   query?: string;
+  filter?: SearchResultFilter;
 }) {
   const cached = getFeedCache('unified-search-index') as {
     items?: PostItem[];
@@ -42,7 +51,7 @@ export default function UnifiedSearchResults({
   );
   const [loading, setLoading] = useState(() => !cached);
   const restoredScrollRef = useRef<string | null>(null);
-  const scrollKey = `scroll:unified-search:${(query || '').trim().toLowerCase()}`;
+  const scrollKey = `scroll:unified-search:${filter}:${(query || '').trim().toLowerCase()}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -107,40 +116,46 @@ export default function UnifiedSearchResults({
 
     const items: SearchResultRow[] = [];
 
-    posts.forEach((p) => {
-      const title = (p.title || '').toLowerCase();
-      const content = (p.content || '').toLowerCase();
-      const author = (p.authorName || '').toLowerCase();
-      if (
-        !title.includes(q) &&
-        !content.includes(q) &&
-        !author.includes(q)
-      ) {
-        return;
-      }
-      const isAnnouncement = p.category === 'ANNOUNCEMENT';
-      const isLostFound = p.category === 'LOST_AND_FOUND';
-      const score = title.includes(q) ? 2 : 1;
-      const hasHeading = isAnnouncement || isLostFound;
-      items.push({
-        key: `${isAnnouncement ? 'ann' : isLostFound ? 'lf' : 'post'}-${p.id}`,
-        type: isAnnouncement
-          ? 'Notice'
-          : isLostFound
-            ? 'ClaimDesk'
-            : 'Post',
-        title: toPlainText(hasHeading && p.title ? p.title : p.content),
-        subtitle: isAnnouncement ? null : p.authorName,
-        snippet: hasHeading && p.title ? toPlainText(p.content) : null,
-        createdAt: p.createdAt,
-        isPinned: Boolean(p.isPinned),
-        to: isAnnouncement ? `/notices/${p.id}` : `/posts/${p.id}`,
-        state: isAnnouncement ? { notice: p } : { post: p },
-        score,
+    if (filter !== 'RESOURCES') {
+      posts.forEach((p) => {
+        const isAnnouncement = p.category === 'ANNOUNCEMENT';
+        const isLostFound = p.category === 'LOST_AND_FOUND';
+        if (filter === 'POSTS' && (isAnnouncement || isLostFound)) return;
+        if (filter === 'ANNOUNCEMENTS' && !isAnnouncement) return;
+        if (filter === 'LOST_AND_FOUND' && !isLostFound) return;
+        const title = (p.title || '').toLowerCase();
+        const content = (p.content || '').toLowerCase();
+        const author = (p.authorName || '').toLowerCase();
+        if (
+          !title.includes(q) &&
+          !content.includes(q) &&
+          !author.includes(q)
+        ) {
+          return;
+        }
+        const score = title.includes(q) ? 2 : 1;
+        const hasHeading = isAnnouncement || isLostFound;
+        items.push({
+          key: `${isAnnouncement ? 'ann' : isLostFound ? 'lf' : 'post'}-${p.id}`,
+          type: isAnnouncement
+            ? 'Notice'
+            : isLostFound
+              ? 'ClaimDesk'
+              : 'Post',
+          title: toPlainText(hasHeading && p.title ? p.title : p.content),
+          subtitle: isAnnouncement ? null : p.authorName,
+          snippet: hasHeading && p.title ? toPlainText(p.content) : null,
+          createdAt: p.createdAt,
+          isPinned: Boolean(p.isPinned),
+          to: isAnnouncement ? `/notices/${p.id}` : `/posts/${p.id}`,
+          state: isAnnouncement ? { notice: p } : { post: p },
+          score,
+        });
       });
-    });
+    }
 
-    resources.forEach((r) => {
+    if (filter === 'ALL' || filter === 'RESOURCES') {
+      resources.forEach((r) => {
       const title = (r.title || '').toLowerCase();
       const subject = (r.subjectName || '').toLowerCase();
       const dept = (r.department || '').toLowerCase();
@@ -171,7 +186,8 @@ export default function UnifiedSearchResults({
         state: null,
         score,
       });
-    });
+      });
+    }
 
     return items.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -180,7 +196,7 @@ export default function UnifiedSearchResults({
         new Date(a.createdAt || 0).getTime()
       );
     });
-  }, [posts, resources, query]);
+  }, [posts, resources, query, filter]);
 
   if (loading) {
     return (
@@ -228,7 +244,7 @@ export default function UnifiedSearchResults({
             </div>
             {item.createdAt && <time>{formatRelativeTime(item.createdAt)}</time>}
           </div>
-          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-3">
             {item.title}
           </div>
           {item.snippet && (
