@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Link } from '@/lib/navigation';
 import OAuthButtons from '../components/OAuthButtons';
 
 export default function Login() {
@@ -22,8 +23,25 @@ export default function Login() {
           </p>
         </div>
 
-        <div className="mt-5 flex flex-col items-center">
+        <div className="mt-5 flex flex-col items-center gap-3">
           <OAuthButtons mode="signin" />
+          <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 leading-relaxed">
+            By continuing, you agree to our{' '}
+            <Link
+              to="/terms"
+              className="text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              Terms
+            </Link>{' '}
+            and{' '}
+            <Link
+              to="/privacy"
+              className="text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </p>
         </div>
       </div>
     </div>

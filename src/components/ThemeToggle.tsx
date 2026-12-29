@@ -75,14 +75,13 @@ export default function ThemeToggle() {
             aria-label={label}
             title={label}
             onClick={() => setMode(id)}
-            className={`h-7 px-2 rounded-full inline-flex items-center gap-1 text-xs font-medium transition ${
+            className={`w-7 h-7 rounded-full inline-flex items-center justify-center transition ${
               active
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
             }`}
           >
             <Icon className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{label}</span>
           </button>
         );
       })}

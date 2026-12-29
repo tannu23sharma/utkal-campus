@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import PublicFooter from '@/components/PublicFooter';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -79,14 +80,8 @@ export default function PrivacyPolicyPage() {
             </section>
           ))}
         </div>
-
-        <footer className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>Utkal Campus</span>
-          <Link href="/terms" className="hover:underline">
-            Terms &amp; Conditions
-          </Link>
-        </footer>
       </main>
+      <PublicFooter />
     </div>
   );
 }

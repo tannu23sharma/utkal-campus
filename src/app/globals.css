@@ -6,6 +6,23 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+@keyframes landing-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-landing-marquee {
+  animation: landing-marquee 26s linear infinite;
+}
+
+.animate-landing-marquee:hover {
+  animation-play-state: paused;
+}
+
 :root {
   --primitive-slate-50: #f8fafc;
   --primitive-slate-100: #f1f5f9;
