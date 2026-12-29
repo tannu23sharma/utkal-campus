@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from '@/lib/navigation';
 import ConfirmModal from './ConfirmModal';
 import { useToast } from '../context/ToastContext';
 import api from '@/lib/apiClient';
@@ -7,6 +8,7 @@ import ResourceCard from './ResourceCard';
 import { PostListSkeleton, ResourcesSkeleton } from './Skeletons';
 import type { PostItem, ResourceItem } from '@/types/campus';
 import { getApiErrorMessage } from '../utils/errorCatalog';
+import { getFeedCache, setFeedCache } from '../utils/feedCache';
 
 const EXPLORE_TABS = [
   { label: 'For You', value: 'FOR_YOU', category: '' },
@@ -19,26 +21,65 @@ const EXPLORE_TABS = [
 
 export default function SearchPage() {
   const toast = useToast();
-  const [query] = useState('');
-  const [activeTab, setActiveTab] = useState('FOR_YOU');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get('q') || '';
+  const initialTab = searchParams.get('tab') || 'FOR_YOU';
+  const activeTab = EXPLORE_TABS.some((t) => t.value === initialTab)
+    ? initialTab
+    : 'FOR_YOU';
   const [visibility] = useState('GLOBAL');
-  const [posts, setPosts] = useState<PostItem[]>([]);
-  const [resources, setResources] = useState<ResourceItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `search:${activeTab}:${visibility}:${query.trim().toLowerCase()}`;
+  const scrollKey = `scroll:${cacheKey}`;
+  const cached = getFeedCache(cacheKey) as {
+    items?: PostItem[];
+    docs?: ResourceItem[];
+  } | null;
+  const [posts, setPosts] = useState<PostItem[]>(() => cached?.items || []);
+  const [resources, setResources] = useState<ResourceItem[]>(
+    () => cached?.docs || []
+  );
+  const [loading, setLoading] = useState(() => !cached);
+  const restoredScrollRef = useRef<string | null>(null);
+
+  const setActiveTab = (nextTab: string) => {
+    const nextParams = new URLSearchParams(searchParams.toString());
+    if (nextTab === 'FOR_YOU') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', nextTab);
+    }
+    const nextObj: Record<string, string> = {};
+    nextParams.forEach((v, k) => {
+      nextObj[k] = v;
+    });
+    setSearchParams(nextObj);
+  };
 
   const currentTab =
     EXPLORE_TABS.find((t) => t.value === activeTab) || EXPLORE_TABS[0];
 
   const fetchResults = useCallback(async () => {
-    setLoading(true);
+    const existingCache = getFeedCache(cacheKey) as {
+      items?: PostItem[];
+      docs?: ResourceItem[];
+    } | null;
+    if (existingCache) {
+      setPosts(existingCache.items || []);
+      setResources(existingCache.docs || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const q = query.trim();
       if (activeTab === 'RESOURCES') {
         const { data } = await api.get('/resources', {
           params: q ? { search: q } : {},
         });
-        setResources(data);
+        const nextResources = (data as ResourceItem[]) || [];
+        setResources(nextResources);
         setPosts([]);
+        setFeedCache(cacheKey, { items: [], docs: nextResources });
       } else {
         const params: Record<string, string> = { visibility };
         if (currentTab.category) params.category = currentTab.category;
@@ -61,19 +102,44 @@ export default function SearchPage() {
                   b.likeCount + b.commentCount - (a.likeCount + a.commentCount)
               )
             : (data as PostItem[]);
+        const nextResources = (resData as ResourceItem[]) || [];
         setPosts(sorted);
-        setResources(resData as ResourceItem[]);
+        setResources(nextResources);
+        setFeedCache(cacheKey, { items: sorted, docs: nextResources });
       }
     } catch {
     } finally {
       setLoading(false);
     }
-  }, [query, activeTab, currentTab.category, visibility]);
+  }, [cacheKey, query, activeTab, currentTab.category, visibility]);
 
   useEffect(() => {
-    const timer = setTimeout(() => fetchResults(), 250);
+    const timer = setTimeout(() => fetchResults(), 150);
     return () => clearTimeout(timer);
   }, [fetchResults]);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      try {
+        sessionStorage.setItem(scrollKey, String(window.scrollY));
+      } catch {
+      }
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [scrollKey]);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current === scrollKey) return;
+    restoredScrollRef.current = scrollKey;
+    try {
+      const saved = Number(sessionStorage.getItem(scrollKey) || '0');
+      if (Number.isFinite(saved) && saved > 0) {
+        requestAnimationFrame(() => window.scrollTo(0, saved));
+      }
+    } catch {
+    }
+  }, [loading, scrollKey]);
 
   const handleToggleLike = async (postId: number) => {
     try {

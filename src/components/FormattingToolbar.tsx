@@ -68,7 +68,7 @@ export default function FormattingToolbar({
     }`;
 
   return (
-    <div className="shrink-0 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur border-t border-slate-200/80 dark:border-slate-800/80 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] px-4">
+    <div className="shrink-0 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur border-t border-slate-200/80 dark:border-slate-800/80 py-1.5 px-4">
       <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
         <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
           <button

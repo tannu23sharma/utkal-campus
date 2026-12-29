@@ -16,7 +16,6 @@ export interface OgPostRow {
   title: string;
   category: string;
   visibility: string;
-  anonymous: boolean;
   created_at: string;
   author_name: string | null;
 }
@@ -42,7 +41,6 @@ export async function findPublicPost(
     title: posts.title,
     category: posts.category,
     visibility: posts.visibility,
-    anonymous: posts.anonymous,
     createdAt: posts.createdAt,
     authorName: users.fullName,
   };
@@ -71,7 +69,7 @@ export async function findPublicPost(
   if (!row && isNumeric) row = await byId();
   if (!row && trimmed.length !== 12) row = await byPublicId();
 
-  if (!row || row.visibility !== 'GLOBAL' || row.anonymous) {
+  if (!row || row.visibility !== 'GLOBAL') {
     return null;
   }
 
@@ -81,7 +79,6 @@ export async function findPublicPost(
     title: row.title,
     category: row.category,
     visibility: row.visibility,
-    anonymous: Boolean(row.anonymous),
     created_at: row.createdAt.toISOString(),
     author_name: row.authorName ?? null,
   };

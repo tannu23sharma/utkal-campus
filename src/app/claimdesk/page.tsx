@@ -1,5 +1,5 @@
 import HomePageClient from '@/components/HomePageClient';
 
-export default function LostFoundPage() {
+export default function ClaimDeskPage() {
   return <HomePageClient />;
 }

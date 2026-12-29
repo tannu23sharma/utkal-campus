@@ -115,8 +115,6 @@ async function request<T = any>(
         if (
           ![
             '/login',
-            '/register',
-            '/confirm-email',
             '/auth/callback',
           ].includes(pathname)
         ) {

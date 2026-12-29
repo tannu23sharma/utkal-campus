@@ -74,7 +74,7 @@ export function postPath(postOrId: PostPathInput | string | number): string {
   if (postOrId && typeof postOrId === 'object') {
     const key = postOrId.publicId || postOrId.id;
     return postOrId.category === 'ANNOUNCEMENT'
-      ? `/announcements/${key}`
+      ? `/notices/${key}`
       : `/posts/${key}`;
   }
   return `/posts/${postOrId}`;

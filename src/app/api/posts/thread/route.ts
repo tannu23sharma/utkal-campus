@@ -103,7 +103,6 @@ export async function POST(req: NextRequest) {
           issuedBy: i === 0 ? safeIssuedBy : null,
           announcementTag: null,
           lostFoundStatus: null,
-          anonymous: false,
           threadId,
           parentPostId: currentParentId,
           threadPosition: i,
@@ -129,7 +128,6 @@ export async function POST(req: NextRequest) {
         issued_by: row.issuedBy,
         announcement_tag: row.announcementTag,
         lost_found_status: row.lostFoundStatus,
-        anonymous: Boolean(row.anonymous),
         image_url: row.imageUrl,
         thread_id: row.threadId,
         parent_post_id:

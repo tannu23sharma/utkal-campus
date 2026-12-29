@@ -49,7 +49,7 @@ export async function buildProfileResponse(
   ]);
 
   const rawPosts = postRows.map(mapDrizzlePostRow);
-  const visiblePosts = rawPosts.filter((p) => (isSelf ? true : !p.anonymous));
+  const visiblePosts = rawPosts;
   const rawResources = resourceRows.map(mapDrizzleResourceRow);
 
   const [mappedPosts, myResources, signedAvatar, signedBanner] =

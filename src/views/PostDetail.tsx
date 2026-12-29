@@ -17,7 +17,7 @@ import InlineAuthorRow from '../components/InlineAuthorRow';
 import { DEFAULT_OG, useOgMeta } from '../utils/ogMeta';
 import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
-import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/lostFound';
+import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/claimDesk';
 import { getApiErrorMessage } from '../utils/errorCatalog';
 import { clearFeedCache } from '../utils/feedCache';
 import PostPhotos from '../components/PostPhotos';
@@ -54,10 +54,10 @@ export default function PostDetail() {
             : DEFAULT_OG
     );
     const backFallback =
-        location.pathname.startsWith('/announcements') || post?.category === 'ANNOUNCEMENT'
-            ? '/announcements'
+        location.pathname.startsWith('/notices') || post?.category === 'ANNOUNCEMENT'
+            ? '/notices'
             : post?.category === 'LOST_AND_FOUND'
-              ? '/lost-found'
+              ? '/claimdesk'
               : post?.category === 'RESOURCE'
                 ? '/resources'
                 : '/posts';
@@ -731,7 +731,7 @@ export default function PostDetail() {
     };
 
     const backLabel =
-        location.pathname.startsWith('/announcements') || post?.category === 'ANNOUNCEMENT'
+        location.pathname.startsWith('/notices') || post?.category === 'ANNOUNCEMENT'
             ? 'Back to Notices'
             : post?.category === 'LOST_AND_FOUND'
               ? 'Back to Claim Desk'

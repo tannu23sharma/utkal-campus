@@ -18,11 +18,11 @@ import { getApiErrorMessage } from '../utils/errorCatalog';
 
 type EnrichedNotice = PostItem & { meta: NoticeMeta };
 
-interface AnnouncementsPageProps {
+interface NoticesPageProps {
     searchQuery?: string;
 }
 
-export default function AnnouncementsPage({ searchQuery = '' }: AnnouncementsPageProps) {
+export default function NoticesPage({ searchQuery = '' }: NoticesPageProps) {
     const [activeTag, setActiveTag] = useState('ALL');
     const cacheKey = `announcements:${activeTag}`;
     const initialCached = getFeedCache(cacheKey) as { items?: PostItem[] } | null;
@@ -252,7 +252,7 @@ export default function AnnouncementsPage({ searchQuery = '' }: AnnouncementsPag
                         return (
                             <div
                                 key={notice.id}
-                                onClick={() => navigate(`/announcements/${notice.id}`, { state: { notice } })}
+                                onClick={() => navigate(`/notices/${notice.id}`, { state: { notice } })}
                                 className="block py-2.5 px-2 sm:px-3 space-y-1.5 hover:bg-slate-100/60 dark:hover:bg-slate-900/50 transition cursor-pointer"
                             >
                                 <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -294,7 +294,7 @@ export default function AnnouncementsPage({ searchQuery = '' }: AnnouncementsPag
                                     bookmarkCount={(notice.bookmarkCount || 0) + (bookmarkedIds.includes(notice.id) ? 1 : 0)}
                                     shareTitle={notice.title}
                                     shareText={notice.content}
-                                    shareUrl={`${window.location.origin}/announcements/${notice.publicId || notice.id}`}
+                                    shareUrl={`${window.location.origin}/notices/${notice.publicId || notice.id}`}
                                     onToggleLike={() => handleToggleLike(notice)}
                                     onComment={() => navigate(`/posts/${notice.id}/reply`, { state: { post: notice } })}
                                     onToggleBookmark={() => handleToggleBookmark(notice.id)}

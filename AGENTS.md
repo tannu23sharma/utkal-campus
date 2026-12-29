@@ -163,7 +163,7 @@ Before committing, pushing to any remote branch, merging, or opening a PR, run t
 npm run ci
 ```
 
-`npm run ci` strictly enforces all of the following (and blocks `git push` via `.githooks/pre-push` and GitHub Actions `.github/workflows/ci.yml`):
+`npm run ci` strictly enforces all of the following locally via `.githooks/pre-push` (GitHub Actions `.github/workflows/ci.yml` runs **only** on `develop` and `main`, never on feature/fix/docs/chore branches):
 
 1. **Zero Prohibited JS Files**: Fails if any `.js`, `.jsx`, `.mjs`, or `.cjs` file exists outside `node_modules/`, `.next/`, and `.git/`.
 2. **Canonical DB & Clean Repo Check**: Fails if `supabase/migrations/`, `backend/`, `frontend/`, `middleware.ts`, `src/middleware.ts`, or tracked `.env*` secrets exist, or if `supabase/schema.sql` / `supabase/seed.sql` are missing.

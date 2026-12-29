@@ -43,7 +43,6 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
     const [content, setContent] = useState('');
     const [postCategory, setPostCategory] = useState('ANNOUNCEMENT');
     const [postVisibility, setPostVisibility] = useState('GLOBAL');
-    const [anonymous, setAnonymous] = useState(false);
     const [imageFile, setImageFile] = useState<File | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
@@ -133,12 +132,10 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
                 content,
                 category: postCategory,
                 visibility: postVisibility,
-                anonymous,
                 uploadTokens,
             });
             setTitle('');
             setContent('');
-            setAnonymous(false);
             setImageFile(null);
             setShowComposer(false);
             if (visibility !== postVisibility) {

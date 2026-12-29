@@ -27,7 +27,6 @@ export default function OAuthCallback() {
       return;
     }
 
-    let cancelled = false;
     window.history.replaceState(null, '', window.location.pathname);
 
     (async () => {
@@ -37,29 +36,21 @@ export default function OAuthCallback() {
           await supabase!.auth.exchangeCodeForSession(code);
         const accessToken = sessionData?.session?.access_token;
         if (exchangeError || !accessToken) {
-          if (!cancelled) {
-            toast.error(AUTH_INVALID_MESSAGE);
-            navigate('/login', { replace: true });
-          }
+          toast.error(AUTH_INVALID_MESSAGE);
+          navigate('/login', { replace: true });
           return;
         }
 
         const { data } = await api.post('/auth/supabase', { accessToken });
-        if (cancelled) return;
         setAuthSession(data);
         await supabase!.auth.signOut({ scope: 'local' });
         navigate('/posts', { replace: true });
       } catch (err: unknown) {
-        if (cancelled) return;
         clearAuthSession();
         toast.error(getApiErrorMessage(err, AUTH_INVALID_MESSAGE));
         navigate('/login', { replace: true });
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [errorCode, code, navigate, toast]);
 
   return (

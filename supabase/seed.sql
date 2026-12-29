@@ -122,7 +122,7 @@ INSERT INTO users (
 -- 2. Posts (Standalone Question, 3-Part Thread, Announcements, Lost & Found)
 INSERT INTO posts (
     id, public_id, author_id, title, content, category, visibility,
-    department, issued_by, announcement_tag, lost_found_status, anonymous,
+    department, issued_by, announcement_tag, lost_found_status,
     thread_id, parent_post_id, thread_position, created_at
 ) VALUES
 (
@@ -131,7 +131,7 @@ INSERT INTO posts (
     'Anyone have clean handwritten notes for TCP congestion control and sliding window protocols?
 
 Preparing for internals next week and would really appreciate a PDF or summary.',
-    'QUESTION', 'GLOBAL', NULL, NULL, NULL, NULL, false,
+    'QUESTION', 'GLOBAL', NULL, NULL, NULL, NULL,
     NULL, NULL, NULL, now() - interval '2 days'
 ),
 (
@@ -203,14 +203,14 @@ Location: Computer Science Lobby',
 
 INSERT INTO posts (
     id, public_id, author_id, title, content, category, visibility,
-    department, target_course_id, issued_by, announcement_tag, lost_found_status, anonymous,
+    department, target_course_id, issued_by, announcement_tag, lost_found_status,
     thread_id, parent_post_id, thread_position, created_at
 ) VALUES
 (
     10, 'imca11223344', 1,
     'IMCA Lab Practical Timetable Update',
     'Tomorrow''s Java lab session for IMCA moves from Lab 1 to Lab 3 at 10:30 AM.',
-    'QUESTION', 'DEPARTMENT', 'Computer Science and Applications', 26, NULL, NULL, NULL, false,
+    'QUESTION', 'DEPARTMENT', 'Computer Science and Applications', 26, NULL, NULL, NULL,
     NULL, NULL, NULL, now() - interval '2 hours'
 );
 

@@ -1,36 +1,91 @@
 import { useEffect, useState } from 'react';
-import { MoonLinearIcon, SunLinearIcon } from '@solar-icons/react';
+import {
+  LaptopLinearIcon,
+  MoonLinearIcon,
+  SunLinearIcon,
+} from '@solar-icons/react';
+
+type ThemeMode = 'light' | 'dark' | 'device';
+
+function readStoredMode(): ThemeMode {
+  if (typeof window === 'undefined') return 'device';
+  try {
+    const saved = localStorage.getItem('theme');
+    if (saved === 'light' || saved === 'dark' || saved === 'device') {
+      return saved;
+    }
+  } catch {
+  }
+  return 'device';
+}
+
+function applyResolvedTheme(mode: ThemeMode) {
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const isDark = mode === 'dark' || (mode === 'device' && prefersDark);
+  document.documentElement.classList.toggle('dark', isDark);
+}
+
+const OPTIONS: { id: ThemeMode; label: string }[] = [
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'device', label: 'Device' },
+];
 
 export default function ThemeToggle() {
-    const [dark, setDark] = useState(() => {
-        const saved = localStorage.getItem('theme');
-        return saved !== 'light';
-    });
+  const [mode, setMode] = useState<ThemeMode>(readStoredMode);
 
-    useEffect(() => {
-        const root = document.documentElement;
-        if (dark) {
-            root.classList.add('dark');
-            localStorage.setItem('theme', 'dark');
-        } else {
-            root.classList.remove('dark');
-            localStorage.setItem('theme', 'light');
-        }
-    }, [dark]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('theme', mode);
+    } catch {
+    }
+    document.cookie = `theme=${mode}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    applyResolvedTheme(mode);
 
-    return (
-        <button
+    if (mode !== 'device') return;
+
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = () => applyResolvedTheme('device');
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, [mode]);
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Theme mode"
+      className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-slate-100 dark:bg-slate-800 select-none"
+    >
+      {OPTIONS.map(({ id, label }) => {
+        const active = mode === id;
+        const Icon =
+          id === 'light'
+            ? SunLinearIcon
+            : id === 'dark'
+              ? MoonLinearIcon
+              : LaptopLinearIcon;
+        return (
+          <button
+            key={id}
             type="button"
-            onClick={() => setDark(!dark)}
-            aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={dark ? 'Light mode' : 'Dark mode'}
-            className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-        >
-            {dark ? (
-                <SunLinearIcon className="w-4 h-4" />
-            ) : (
-                <MoonLinearIcon className="w-4 h-4" />
-            )}
-        </button>
-    );
+            role="radio"
+            aria-checked={active}
+            aria-label={label}
+            title={label}
+            onClick={() => setMode(id)}
+            className={`h-7 px-2 rounded-full inline-flex items-center gap-1 text-xs font-medium transition ${
+              active
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }

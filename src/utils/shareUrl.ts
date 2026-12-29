@@ -29,10 +29,10 @@ export function getItemSharePath(
     return resourcePath({ ...item, id });
   }
   if (item.category === 'ANNOUNCEMENT' || fallbackType === 'announcements') {
-    return `/announcements/${id}`;
+    return `/notices/${id}`;
   }
   if (item.category === 'LOST_AND_FOUND' || fallbackType === 'lost-found') {
-    return `/lost-found/${id}`;
+    return `/claimdesk/${id}`;
   }
   return `/posts/${id}`;
 }

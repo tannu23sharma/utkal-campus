@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import AppProviders from '@/components/AppProviders';
 import './globals.css';
 
@@ -29,14 +30,27 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const cookieStore = await cookies();
+  const savedTheme = cookieStore.get('theme')?.value;
+  const isDark = savedTheme === 'dark';
+
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html
+      lang="en"
+      className={isDark ? 'dark' : undefined}
+      suppressHydrationWarning
+    >
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('theme');if(!t){var m=document.cookie.match(/(?:^|; )theme=(light|dark|device)/);if(m)t=m[1];}if(t!=='light'&&t!=='dark'&&t!=='device')t='device';var dark=t==='dark'||(t==='device'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',dark);document.cookie='theme='+t+'; Path=/; Max-Age=31536000; SameSite=Lax';}catch(e){}})();`,
+          }}
+        />
         <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="shortcut icon" href="/favicon.ico" />

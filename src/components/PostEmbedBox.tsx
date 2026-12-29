@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { DocumentTextLinearIcon, MapPointLinearIcon } from '@solar-icons/react';
 import type { PostItem } from '@/types/campus';
-import { LOST_FOUND_META, parseLostFoundDetails } from '@/utils/lostFound';
+import { LOST_FOUND_META, parseLostFoundDetails } from '@/utils/claimDesk';
 import { classifyNotice } from '@/utils/classifyNotice';
 
 export interface PostEmbedBoxProps {

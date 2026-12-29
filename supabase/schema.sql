@@ -78,7 +78,6 @@ CREATE TABLE IF NOT EXISTS posts (
     issued_by         varchar(255),
     announcement_tag  varchar(255),
     lost_found_status varchar(255),
-    anonymous         boolean NOT NULL DEFAULT false,
     image_url         varchar(255),
     thread_id         varchar(24),
     parent_post_id    bigint REFERENCES posts(id) ON DELETE SET NULL,

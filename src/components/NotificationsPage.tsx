@@ -32,9 +32,9 @@ function buildNotificationTarget(n: NotificationItem): string | null {
   if (!ref) return null;
   const basePath =
     n.postCategory === 'ANNOUNCEMENT'
-      ? `/announcements/${ref}`
+      ? `/notices/${ref}`
       : n.postCategory === 'LOST_AND_FOUND'
-        ? `/lost-found/${ref}`
+        ? `/claimdesk/${ref}`
         : `/posts/${ref}`;
   if (n.commentId) {
     return `${basePath}?comment=${n.commentId}#comment-${n.commentId}`;
@@ -169,7 +169,7 @@ export default function NotificationsPage() {
   }, [safeNotifications]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 select-none">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">

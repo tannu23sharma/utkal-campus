@@ -1,6 +1,5 @@
 import { useSmartBack } from '../utils/useSmartBack';
 import {
-    AltArrowDownLinearIcon,
     BoxMinimalisticBoldIcon,
     BoxMinimalisticLinearIcon,
     CloseCircleLinearIcon,
@@ -76,9 +75,9 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
     const { enqueue } = usePublishQueue();
     const goBack = useSmartBack(
         isAnnouncement
-            ? '/announcements'
+            ? '/notices'
             : isLostFound
-              ? '/lost-found'
+              ? '/claimdesk'
               : isResource
                 ? '/resources'
                 : '/posts'
@@ -378,9 +377,9 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
         const tagValue = isAnnouncement ? announcementTag : '';
         const issuedByValue = isAnnouncement ? issuedBy.trim() : '';
         const targetRoute = isAnnouncement
-            ? '/announcements'
+            ? '/notices'
             : isLostFound
-              ? '/lost-found'
+              ? '/claimdesk'
               : '/posts';
 
         enqueue({
@@ -447,30 +446,79 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             className="overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
         >
             <header className="shrink-0 z-10 flex items-center justify-between px-4 h-14 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur max-w-2xl w-full mx-auto">
-                <button
-                    type="button"
-                    onClick={goBack}
-                    aria-label="Back"
-                    className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition"
-                >
-                    <CloseCircleLinearIcon className="w-5 h-5" />
-                </button>
-                <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+                <div className="flex items-center gap-1 min-w-0">
+                    <button
+                        type="button"
+                        onClick={goBack}
+                        aria-label="Back"
+                        className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition shrink-0"
+                    >
+                        <CloseCircleLinearIcon className="w-5 h-5" />
+                    </button>
                     {!isResource && (
-                        <span className="h-8 inline-flex items-center px-1 text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                             New post
                         </span>
                     )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
                     {!isResource && (
                         <button
                             type="button"
-                            onClick={() =>
-                                setVisibility((v) => (v === 'GLOBAL' ? 'DEPARTMENT' : 'GLOBAL'))
+                            onClick={() => {
+                                const next = visibility === 'GLOBAL' ? 'DEPARTMENT' : 'GLOBAL';
+                                setVisibility(next);
+                                toast.success(
+                                    next === 'DEPARTMENT'
+                                        ? 'Visible to your department'
+                                        : 'Visible to everyone at university',
+                                    { id: 'composer-audience', duration: 2200 }
+                                );
+                            }}
+                            title={
+                                visibility === 'DEPARTMENT'
+                                    ? 'Audience: My Dept (tap to switch to University)'
+                                    : 'Audience: University (tap to switch to My Dept)'
                             }
-                            className="h-8 shrink-0 inline-flex items-center gap-1 px-2.5 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition whitespace-nowrap"
+                            aria-label={
+                                visibility === 'DEPARTMENT'
+                                    ? 'Audience: My Department'
+                                    : 'Audience: University'
+                            }
+                            className="h-8 w-8 shrink-0 flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 bg-slate-200/70 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
                         >
-                            <span>{visibility === 'DEPARTMENT' ? 'My Dept' : 'University'}</span>
-                            <AltArrowDownLinearIcon className="w-3 h-3 text-slate-400 shrink-0" />
+                            {visibility === 'DEPARTMENT' ? (
+                                <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.8"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className="w-4 h-4"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                                    <circle cx="9" cy="7" r="4" />
+                                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                                </svg>
+                            ) : (
+                                <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.8"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className="w-4 h-4"
+                                    aria-hidden="true"
+                                >
+                                    <circle cx="12" cy="12" r="10" />
+                                    <path d="M2 12h20" />
+                                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                                </svg>
+                            )}
                         </button>
                     )}
                     {isResource ? (

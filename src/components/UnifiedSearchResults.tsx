@@ -82,7 +82,7 @@ export default function UnifiedSearchResults({
         snippet: hasHeading && p.title ? p.content : null,
         createdAt: p.createdAt,
         isPinned: Boolean(p.isPinned),
-        to: isAnnouncement ? `/announcements/${p.id}` : `/posts/${p.id}`,
+        to: isAnnouncement ? `/notices/${p.id}` : `/posts/${p.id}`,
         state: isAnnouncement ? { notice: p } : { post: p },
         score,
       });

@@ -10,7 +10,7 @@ export async function generateMetadata({
   const { postId } = await params;
   const origin = (process.env.APP_URL ?? '').replace(/\/$/, '');
   try {
-    const meta = await resolveOgMeta(`/lost-found/${postId}`, origin);
+    const meta = await resolveOgMeta(`/claimdesk/${postId}`, origin);
     return {
       title: meta.title,
       description: meta.description,
@@ -32,6 +32,6 @@ export async function generateMetadata({
   }
 }
 
-export default function LostFoundDetailPage() {
+export default function ClaimDeskDetailPage() {
   return <PostDetailClient />;
 }

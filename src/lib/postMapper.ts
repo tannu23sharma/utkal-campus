@@ -30,7 +30,6 @@ export interface PostRow {
   issued_by: string | null;
   announcement_tag: string | null;
   lost_found_status: string | null;
-  anonymous: boolean;
   image_url: string | null;
   thread_id: string | null;
   parent_post_id: number | null;
@@ -51,7 +50,6 @@ export interface PostDto {
   targetCourseId: number | null;
   issuedBy: string | null;
   announcementTag: string | null;
-  anonymous: boolean;
   authorId: number;
   authorUsername: string | null;
   authorName: string;
@@ -265,7 +263,6 @@ export async function toPostDtos(
           : null,
       issuedBy: post.issued_by,
       announcementTag: resolvedTag,
-      anonymous: false,
       authorId,
       authorUsername: author.username,
       authorName: author.full_name,
