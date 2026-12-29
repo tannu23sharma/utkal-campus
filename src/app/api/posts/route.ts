@@ -275,7 +275,6 @@ export async function POST(req: NextRequest) {
         issuedBy,
         announcementTag: effectiveTag,
         lostFoundStatus: initialStatus,
-        anonymous: false,
         imageUrl: savedImageRef,
       })
       .returning();

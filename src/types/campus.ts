@@ -17,7 +17,6 @@ export interface PostItem {
   issuedAt?: string | null;
   announcementTag?: string | null;
   isPinned?: boolean;
-  anonymous?: boolean;
   authorId: number;
   authorUsername?: string | null;
   authorName: string;

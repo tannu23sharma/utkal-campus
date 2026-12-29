@@ -7,10 +7,7 @@ const PUBLIC_API_PREFIXES = [
   '/api/departments',
   '/api/og',
   '/api/link-preview',
-  '/api/auth/confirm-email',
-  '/api/auth/resend-confirmation',
   '/api/auth/supabase',
-  '/api/auth/google',
 ];
 
 function isPublicApiPath(pathname: string): boolean {
@@ -33,8 +30,7 @@ function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse
     pathname.startsWith('/settings') ||
     pathname.startsWith('/account') ||
     pathname.startsWith('/notifications') ||
-    pathname.startsWith('/login') ||
-    pathname.startsWith('/register')
+    pathname.startsWith('/login')
   ) {
     res.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }

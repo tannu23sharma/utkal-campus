@@ -7,7 +7,7 @@ import type { PostRow } from './postMapper';
 export const POST_SELECT = `
   id, public_id, author_id, title, content, category, visibility,
   department, target_course_id, issued_by, announcement_tag, lost_found_status,
-  anonymous, image_url, thread_id, parent_post_id, thread_position,
+  image_url, thread_id, parent_post_id, thread_position,
   is_restricted, created_at,
   users:author_id ( username, full_name, profile_picture_url )
 `;
@@ -25,7 +25,6 @@ export const postSelectColumns = {
   issuedBy: posts.issuedBy,
   announcementTag: posts.announcementTag,
   lostFoundStatus: posts.lostFoundStatus,
-  anonymous: posts.anonymous,
   imageUrl: posts.imageUrl,
   threadId: posts.threadId,
   parentPostId: posts.parentPostId,
@@ -50,7 +49,6 @@ export function mapDrizzlePostRow(row: {
   issuedBy: string | null;
   announcementTag: string | null;
   lostFoundStatus: string | null;
-  anonymous: boolean;
   imageUrl: string | null;
   threadId: string | null;
   parentPostId: number | null;
@@ -75,7 +73,6 @@ export function mapDrizzlePostRow(row: {
     issued_by: row.issuedBy,
     announcement_tag: row.announcementTag,
     lost_found_status: row.lostFoundStatus,
-    anonymous: Boolean(row.anonymous),
     image_url: row.imageUrl,
     thread_id: row.threadId,
     parent_post_id: row.parentPostId !== null ? Number(row.parentPostId) : null,

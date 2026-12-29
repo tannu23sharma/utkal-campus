@@ -108,7 +108,6 @@ export const posts = pgTable(
     issuedBy: varchar('issued_by', { length: 255 }),
     announcementTag: varchar('announcement_tag', { length: 255 }),
     lostFoundStatus: varchar('lost_found_status', { length: 255 }),
-    anonymous: boolean('anonymous').notNull().default(false),
     imageUrl: varchar('image_url', { length: 255 }),
     threadId: varchar('thread_id', { length: 24 }),
     parentPostId: bigint('parent_post_id', { mode: 'number' }),
