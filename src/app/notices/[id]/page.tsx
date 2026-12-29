@@ -10,7 +10,7 @@ export async function generateMetadata({
   const { id } = await params;
   const origin = (process.env.APP_URL ?? '').replace(/\/$/, '');
   try {
-    const meta = await resolveOgMeta(`/announcements/${id}`, origin);
+    const meta = await resolveOgMeta(`/notices/${id}`, origin);
     return {
       title: meta.title,
       description: meta.description,
@@ -32,6 +32,6 @@ export async function generateMetadata({
   }
 }
 
-export default function AnnouncementDetailPage() {
+export default function NoticeDetailPage() {
   return <PostDetailClient />;
 }

@@ -75,9 +75,9 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
     const { enqueue } = usePublishQueue();
     const goBack = useSmartBack(
         isAnnouncement
-            ? '/announcements'
+            ? '/notices'
             : isLostFound
-              ? '/lost-found'
+              ? '/claimdesk'
               : isResource
                 ? '/resources'
                 : '/posts'
@@ -377,9 +377,9 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
         const tagValue = isAnnouncement ? announcementTag : '';
         const issuedByValue = isAnnouncement ? issuedBy.trim() : '';
         const targetRoute = isAnnouncement
-            ? '/announcements'
+            ? '/notices'
             : isLostFound
-              ? '/lost-found'
+              ? '/claimdesk'
               : '/posts';
 
         enqueue({

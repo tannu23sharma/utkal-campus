@@ -32,9 +32,9 @@ function buildNotificationTarget(n: NotificationItem): string | null {
   if (!ref) return null;
   const basePath =
     n.postCategory === 'ANNOUNCEMENT'
-      ? `/announcements/${ref}`
+      ? `/notices/${ref}`
       : n.postCategory === 'LOST_AND_FOUND'
-        ? `/lost-found/${ref}`
+        ? `/claimdesk/${ref}`
         : `/posts/${ref}`;
   if (n.commentId) {
     return `${basePath}?comment=${n.commentId}#comment-${n.commentId}`;

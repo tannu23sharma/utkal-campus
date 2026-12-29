@@ -25,7 +25,7 @@ import { ContentCardMenu, type ContentCardMenuItem } from './ContentCard';
 import InlineAuthorRow from './InlineAuthorRow';
 import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
-import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/lostFound';
+import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/claimDesk';
 import PostPhotos from './PostPhotos';
 import PostEmbedBox from './PostEmbedBox';
 

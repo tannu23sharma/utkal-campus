@@ -17,13 +17,13 @@ export const CONTENT_SECTIONS: Record<ContentSectionKey, ContentSectionMeta> = {
   ANNOUNCEMENTS: {
     key: 'ANNOUNCEMENTS',
     label: 'Announcements',
-    route: '/announcements',
+    route: '/notices',
   },
   RESOURCES: { key: 'RESOURCES', label: 'Resources', route: '/resources' },
   LOST_AND_FOUND: {
     key: 'LOST_AND_FOUND',
     label: 'Lost & Found',
-    route: '/lost-found',
+    route: '/claimdesk',
   },
 };
 

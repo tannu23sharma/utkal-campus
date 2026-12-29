@@ -1,5 +1,5 @@
 import HomePageClient from '@/components/HomePageClient';
 
-export default function AnnouncementsPage() {
+export default function NoticesPage() {
   return <HomePageClient />;
 }

@@ -69,11 +69,11 @@ export default function Home() {
     const [searchAll, setSearchAll] = useState(false);
     const homeTab = searchAll && submittedQuery
         ? 'ALL'
-        : effectivePath.startsWith('/announcements')
+        : effectivePath.startsWith('/notices')
           ? 'ANNOUNCEMENTS'
           : effectivePath.startsWith('/resources')
             ? 'RESOURCES'
-            : effectivePath.startsWith('/lost-found')
+            : effectivePath.startsWith('/claimdesk')
               ? 'LOST_AND_FOUND'
               : 'POSTS';
     const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>(() => ({
@@ -506,9 +506,9 @@ export default function Home() {
                                                 setSearchAll(false);
                                                 const routeMap: Record<string, string> = {
                                                     POSTS: '/posts',
-                                                    ANNOUNCEMENTS: '/announcements',
+                                                    ANNOUNCEMENTS: '/notices',
                                                     RESOURCES: '/resources',
-                                                    LOST_AND_FOUND: '/lost-found',
+                                                    LOST_AND_FOUND: '/claimdesk',
                                                 };
                                                 const nextRoute = routeMap[t.key];
                                                 if (nextRoute && effectivePath !== nextRoute) {

@@ -6,9 +6,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const routes = [
     '',
     '/posts',
-    '/announcements',
+    '/notices',
     '/resources',
-    '/lost-found',
+    '/claimdesk',
     '/explore',
     '/privacy',
     '/terms',
