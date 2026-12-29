@@ -41,11 +41,11 @@ export default function ResourcesVault({
   resourcesRef.current = resources;
 
   const getCourseSlug = (r: ResourceItem) =>
-    r.courseSlug || slugify(r.courseShortName || r.courseName, 'general');
+    r.courseSlug || slugify(r.courseShortName || r.courseName);
   const getYearSlug = (r: ResourceItem) =>
     r.yearSlug || slugify(r.academicYear, 'unspecified-year');
   const getSubjectSlug = (r: ResourceItem) =>
-    r.subjectSlug || slugify(r.subjectName, 'general');
+    r.subjectSlug || slugify(r.subjectName);
 
   const fetchResources = useCallback(
     async ({ background = false }: { background?: boolean } = {}) => {
@@ -143,7 +143,7 @@ export default function ResourcesVault({
     >();
     filteredResources.forEach((r) => {
       const slug = getCourseSlug(r);
-      const label = r.courseShortName || r.courseName || 'General';
+      const label = r.courseShortName || r.courseName || '';
       if (!map.has(slug)) {
         map.set(slug, { slug, label, count: 0 });
       }
@@ -201,7 +201,7 @@ export default function ResourcesVault({
       )
       .forEach((r) => {
         const slug = getSubjectSlug(r);
-        const label = (r.subjectName || 'General').trim();
+        const label = (r.subjectName || '').trim();
         if (!map.has(slug)) {
           map.set(slug, { slug, label, count: 0 });
         }

@@ -13,9 +13,9 @@ import { getFeedCache, setFeedCache } from '../utils/feedCache';
 const EXPLORE_TABS = [
   { label: 'For You', value: 'FOR_YOU', category: '' },
   { label: 'Trending', value: 'TRENDING', category: '' },
-  { label: 'Announcements', value: 'ANNOUNCEMENT', category: 'ANNOUNCEMENT' },
+  { label: 'Notices', value: 'ANNOUNCEMENT', category: 'ANNOUNCEMENT' },
   { label: 'Questions', value: 'QUESTION', category: 'QUESTION' },
-  { label: 'Lost & Found', value: 'LOST_AND_FOUND', category: 'LOST_AND_FOUND' },
+  { label: 'ClaimDesk', value: 'LOST_AND_FOUND', category: 'LOST_AND_FOUND' },
   { label: 'Resources', value: 'RESOURCES', category: '' },
 ];
 

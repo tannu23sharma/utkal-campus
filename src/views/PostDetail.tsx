@@ -61,7 +61,7 @@ export default function PostDetail() {
               : post?.category === 'RESOURCE'
                 ? '/resources'
                 : '/posts';
-    const goBack = useSmartBack(backFallback, { preferFallback: true });
+    const goBack = useSmartBack(backFallback);
     const [loadingPost, setLoadingPost] = useState(!initialPost);
     const [threadPosts, setThreadPosts] = useState<PostItem[]>([]);
     const [threadBookmarkedIds, setThreadBookmarkedIds] = useState<Set<number>>(() => new Set());
