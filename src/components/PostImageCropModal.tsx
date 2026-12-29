@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { CloseCircleLinearIcon } from '@solar-icons/react';
 import type { CropRatio, CropTransform } from '@/utils/cropImageTo3x4';
 
 export interface PostImageCropModalProps {
@@ -20,22 +21,28 @@ export default function PostImageCropModal({
   const [zoom, setZoom] = useState(initialTransform.zoom);
   const [offsetX, setOffsetX] = useState(initialTransform.offsetX);
   const [offsetY, setOffsetY] = useState(initialTransform.offsetY);
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const lastTapRef = useRef<number>(0);
   const dragRef = useRef<{
     startX: number;
     startY: number;
     baseOffsetX: number;
     baseOffsetY: number;
   } | null>(null);
-  const draggedOutsideRef = useRef(false);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCancel();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [onCancel]);
 
   const clampOffset = (val: number, z: number) => {
@@ -51,56 +58,65 @@ export default function PostImageCropModal({
     return Math.hypot(dx, dy);
   };
 
+  const handleZoomChange = (nextZoom: number) => {
+    const clamped = Math.min(3, Math.max(1, nextZoom));
+    setZoom(clamped);
+    setOffsetX((ox) => clampOffset(ox, clamped));
+    setOffsetY((oy) => clampOffset(oy, clamped));
+  };
+
+  const isAdjusted = zoom > 1.001 || Math.abs(offsetX) > 0.001 || Math.abs(offsetY) > 0.001;
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 select-none"
-      onPointerDown={(e) => {
-        draggedOutsideRef.current = e.target === e.currentTarget;
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && draggedOutsideRef.current) {
-          onCancel();
-        }
-      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Crop photo"
+      className="fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col select-none"
     >
-      <div
-        className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-4 space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-center gap-1.5">
-          {(['3:4', '1:1'] as CropRatio[]).map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setRatio(r)}
-              className={`h-7 px-3 rounded-full text-xs font-semibold transition ${
-                ratio === r
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {r === '1:1' ? 'Square' : '3:4'}
-            </button>
-          ))}
-        </div>
+      <header className="shrink-0 h-14 px-4 flex items-center justify-between max-w-3xl w-full mx-auto">
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Cancel crop"
+          className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-300 hover:text-white hover:bg-slate-800/80 transition"
+        >
+          <CloseCircleLinearIcon className="w-5 h-5" />
+        </button>
+        <span className="text-sm font-semibold text-slate-100">Crop photo</span>
+        <button
+          type="button"
+          onClick={() => onSave({ zoom, offsetX, offsetY, ratio })}
+          className="h-8 px-4 rounded-full text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition"
+        >
+          Done
+        </button>
+      </header>
 
+      <div className="flex-1 min-h-0 flex items-center justify-center p-4 sm:p-8 overflow-hidden">
         <div
-          className={`relative mx-auto w-full max-w-[270px] ${
-            ratio === '1:1' ? 'aspect-square' : 'aspect-[3/4]'
-          } rounded-xl overflow-hidden bg-slate-950 touch-none cursor-grab active:cursor-grabbing`}
+          ref={frameRef}
+          className={`relative w-full ${
+            ratio === '1:1'
+              ? 'max-w-[min(88vw,60dvh)] aspect-square'
+              : 'max-w-[min(82vw,45dvh)] aspect-[3/4]'
+          } rounded-2xl overflow-hidden bg-slate-900 touch-none cursor-grab active:cursor-grabbing`}
           onWheel={(e) => {
             e.preventDefault();
-            setZoom((z) => {
-              const next = Math.min(3, Math.max(1, z - e.deltaY * 0.002));
-              setOffsetX((ox) => clampOffset(ox, next));
-              setOffsetY((oy) => clampOffset(oy, next));
-              return next;
-            });
+            handleZoomChange(zoom - e.deltaY * 0.002);
           }}
+          onDoubleClick={() => handleZoomChange(zoom > 1.2 ? 1 : 2)}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
             pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (pointersRef.current.size === 1) {
+              const now = Date.now();
+              if (now - lastTapRef.current < 280) {
+                lastTapRef.current = 0;
+                handleZoomChange(zoom > 1.2 ? 1 : 2);
+                return;
+              }
+              lastTapRef.current = now;
               dragRef.current = {
                 startX: e.clientX,
                 startY: e.clientY,
@@ -119,23 +135,19 @@ export default function PostImageCropModal({
             if (pointersRef.current.size === 2 && pinchStartRef.current) {
               const dist = getPinchDistance();
               if (pinchStartRef.current.dist > 0) {
-                const nextZoom = Math.min(
-                  3,
-                  Math.max(
-                    1,
-                    pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist)
-                  )
+                handleZoomChange(
+                  pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist)
                 );
-                setZoom(nextZoom);
-                setOffsetX((ox) => clampOffset(ox, nextZoom));
-                setOffsetY((oy) => clampOffset(oy, nextZoom));
               }
               return;
             }
             const d = dragRef.current;
             if (!d) return;
-            const dx = (e.clientX - d.startX) / 270;
-            const dy = (e.clientY - d.startY) / 360;
+            const rect = frameRef.current?.getBoundingClientRect();
+            const width = rect?.width || 300;
+            const height = rect?.height || 400;
+            const dx = (e.clientX - d.startX) / width;
+            const dy = (e.clientY - d.startY) / height;
             setOffsetX(clampOffset(d.baseOffsetX + dx, zoom));
             setOffsetY(clampOffset(d.baseOffsetY + dy, zoom));
           }}
@@ -163,25 +175,67 @@ export default function PostImageCropModal({
             }}
             className="w-full h-full object-cover pointer-events-none select-none"
           />
-        </div>
-
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="h-9 px-4 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-200/70 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3"
           >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => onSave({ zoom, offsetX, offsetY, ratio })}
-            className="h-9 px-4 rounded-full text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition"
-          >
-            Apply
-          </button>
+            <div className="border-r border-b border-white/20" />
+            <div className="border-r border-b border-white/20" />
+            <div className="border-b border-white/20" />
+            <div className="border-r border-b border-white/20" />
+            <div className="border-r border-b border-white/20" />
+            <div className="border-b border-white/20" />
+            <div className="border-r border-white/20" />
+            <div className="border-r border-white/20" />
+            <div />
+          </div>
         </div>
       </div>
+
+      <footer className="shrink-0 px-6 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md w-full mx-auto flex flex-col items-center gap-3">
+        <div className="flex items-center gap-3 text-xs text-slate-400">
+          <span>Pinch to zoom · Drag to reposition</span>
+          {isAdjusted && (
+            <button
+              type="button"
+              onClick={() => {
+                setZoom(1);
+                setOffsetX(0);
+                setOffsetY(0);
+              }}
+              className="font-semibold text-indigo-400 hover:text-indigo-300 transition"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="Aspect ratio"
+          className="inline-flex items-center gap-1 p-1 rounded-full bg-slate-900"
+        >
+          {(['3:4', '1:1'] as CropRatio[]).map((r) => {
+            const active = ratio === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setRatio(r)}
+                className={`h-8 px-4 rounded-full text-xs font-semibold transition ${
+                  active
+                    ? 'bg-slate-700 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {r === '1:1' ? 'Square' : '3:4'}
+              </button>
+            );
+          })}
+        </div>
+      </footer>
     </div>
   );
 }
