@@ -19,6 +19,7 @@ export interface ToastAction {
 }
 
 export interface ToastOptions {
+  id?: string;
   duration?: number;
   destructive?: boolean;
   action?: ToastAction | null;
@@ -191,22 +192,35 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
       const safeType: ToastType = TYPE_STYLES[type] ? type : 'info';
       const duration = options.duration ?? DEFAULT_DURATIONS[safeType];
+      const requestedId = options.id?.trim() || null;
+      const targetId =
+        requestedId ||
+        `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      let targetId: string | null = null;
       setToasts((prev) => {
+        if (requestedId) {
+          const withoutSameId = prev.filter((t) => t.id !== requestedId);
+          return [
+            ...withoutSameId,
+            {
+              id: requestedId,
+              type: safeType,
+              message: safeMsg,
+              destructive: Boolean(options?.destructive),
+              action: options?.destructive ? options?.action || null : null,
+            },
+          ].slice(-MAX_TOASTS);
+        }
         const existing = prev.find(
           (t) => t.type === safeType && t.message === safeMsg
         );
         if (existing) {
-          targetId = existing.id;
           return prev;
         }
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        targetId = id;
         const next: ToastEntry[] = [
           ...prev,
           {
-            id,
+            id: targetId,
             type: safeType,
             message: safeMsg,
             destructive: Boolean(options?.destructive),
@@ -221,9 +235,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
 
-      if (targetId) {
-        scheduleDismiss(targetId, duration);
-      }
+      scheduleDismiss(targetId, duration);
       return targetId;
     },
     [clearTimer, scheduleDismiss]
