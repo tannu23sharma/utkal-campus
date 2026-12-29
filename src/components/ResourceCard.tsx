@@ -92,8 +92,15 @@ export default function ResourceCard({
         />
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="font-semibold text-slate-900 dark:text-slate-100 text-sm break-words min-w-0">
-              {doc.title}
+            <h4 className="font-semibold text-slate-900 dark:text-slate-100 text-sm break-words min-w-0 leading-snug">
+              <span
+                className={`inline-block align-middle mr-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  TYPE_BADGES[String(doc.type)] || 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {doc.type}
+              </span>
+              <span className="align-middle">{doc.title}</span>
             </h4>
 
             {doc.isUploader && (
@@ -129,15 +136,8 @@ export default function ResourceCard({
             )}
           </div>
 
-          <div className="flex items-center gap-2 min-w-0 text-xs text-slate-500 dark:text-slate-400">
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
-                TYPE_BADGES[String(doc.type)] || 'bg-slate-100 text-slate-700'
-              }`}
-            >
-              {doc.type}
-            </span>
-            <span className="truncate min-w-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed break-words">
+            <span>
               {[
                 doc.subjectName,
                 doc.courseShortName || doc.courseName,
