@@ -29,7 +29,7 @@ Create these **4 private buckets** in Supabase Storage (`public = false`) with `
 In **Supabase Dashboard → Authentication → URL Configuration**:
 - **Site URL:** `https://<your-vercel-domain>` (e.g., `https://utkal-campus.vercel.app`)
 - **Redirect URLs:**
-  - `https://<your-vercel-domain>/oauth2/callback`
+  - `https://<your-vercel-domain>/auth/callback`
   - `https://<your-vercel-domain>/**`
 - **Google Provider:** Enable Google in **Authentication → Providers → Google** with your Google OAuth Client ID and Client Secret.
 
