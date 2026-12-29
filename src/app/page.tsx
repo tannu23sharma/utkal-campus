@@ -1,5 +1,5 @@
-import HomePageClient from '@/components/HomePageClient';
+import PublicLanding from '@/components/PublicLanding';
 
 export default function RootPage() {
-  return <HomePageClient />;
+  return <PublicLanding />;
 }

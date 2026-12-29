@@ -7,6 +7,7 @@ import {
 import { useSmartBack } from '../utils/useSmartBack';
 import type { Provider } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { isAuthProviderEnabled } from '@/lib/authConfig';
 import api from '@/lib/apiClient';
 import ThemeToggle from '../components/ThemeToggle';
 import { clearAuthSession } from '../utils/authSession';
@@ -252,6 +253,7 @@ export default function Settings() {
   };
 
   const handleLinkProvider = async (providerId: string) => {
+    if (!isAuthProviderEnabled(providerId)) return;
     if (busyProvider) return;
     if (!supabase) {
       toast.error("Couldn't connect that account.");
@@ -476,6 +478,8 @@ export default function Settings() {
                 );
                 const isConnected = Boolean(identity);
                 const isOnlyMethod = isConnected && activeMethodCount <= 1;
+                const isProviderDisabled =
+                  !isAuthProviderEnabled(id) && !isConnected;
 
                 return (
                   <div
@@ -491,18 +495,26 @@ export default function Settings() {
                     <button
                       type="button"
                       disabled={
-                        (isConnected && isOnlyMethod) || busyProvider === id
+                        isProviderDisabled ||
+                        (isConnected && isOnlyMethod) ||
+                        busyProvider === id
                       }
+                      aria-disabled={isProviderDisabled || undefined}
                       title={
-                        isConnected && isOnlyMethod
-                          ? LOCKOUT_MESSAGE
-                          : undefined
+                        isProviderDisabled
+                          ? 'Temporarily unavailable'
+                          : isConnected && isOnlyMethod
+                            ? LOCKOUT_MESSAGE
+                            : undefined
                       }
-                      onClick={() =>
-                        isConnected
-                          ? handleUnlinkProvider(id)
-                          : handleLinkProvider(id)
-                      }
+                      onClick={() => {
+                        if (isProviderDisabled) return;
+                        if (isConnected) {
+                          handleUnlinkProvider(id);
+                        } else {
+                          handleLinkProvider(id);
+                        }
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed transition shrink-0 ${
                         isConnected
                           ? 'bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/40 dark:hover:bg-rose-950/70 dark:text-rose-400'
