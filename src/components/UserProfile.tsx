@@ -2,16 +2,15 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from "@/lib/navigation";
 import {
     AltArrowLeftLinearIcon,
+    Book2BoldIcon,
+    Book2LinearIcon,
     BookmarkBoldIcon,
     BookmarkLinearIcon,
-    DocumentTextBoldIcon,
-    DocumentTextLinearIcon,
-    FolderWithFilesBoldIcon,
-    FolderWithFilesLinearIcon,
     HistoryBoldIcon,
     HistoryLinearIcon,
     SettingsLinearIcon as SettingsIcon,
 } from '@solar-icons/react';
+import { PostActiveIcon, PostIcon } from './icons';
 import { useSmartBack } from '../utils/useSmartBack';
 import api from "@/lib/apiClient";
 import type { PostItem, UserProfile as UserProfileType } from '@/types/campus';
@@ -488,8 +487,8 @@ export default function UserProfile() {
             <div role="tablist" aria-label="Profile sections" className="relative flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 px-2">
                 {(
                     [
-                        { key: 'POSTS', label: 'Posts', Icon: DocumentTextLinearIcon, ActiveIcon: DocumentTextBoldIcon },
-                        { key: 'UPLOADS', label: 'Uploads', Icon: FolderWithFilesLinearIcon, ActiveIcon: FolderWithFilesBoldIcon },
+                        { key: 'POSTS', label: 'Feed', Icon: PostIcon, ActiveIcon: PostActiveIcon },
+                        { key: 'UPLOADS', label: 'Academics', Icon: Book2LinearIcon, ActiveIcon: Book2BoldIcon },
                         ...(isOwnProfile
                             ? [
                                   { key: 'BOOKMARKS', label: 'Bookmarks', Icon: BookmarkLinearIcon, ActiveIcon: BookmarkBoldIcon },

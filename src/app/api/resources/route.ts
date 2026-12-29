@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
       conditions.push(eq(academicResources.semester, sem));
     }
     if (search) {
-      const safeSearch = search.replace(/[%_,()]/g, ' ').trim();
+      const safeSearch = search.slice(0, 100).replace(/[%_,()]/g, ' ').trim();
       if (safeSearch) {
         const sOr = or(
           ilike(academicResources.title, `%${safeSearch}%`),
@@ -96,7 +96,8 @@ export async function GET(req: NextRequest) {
       .leftJoin(courses, eq(academicResources.courseId, courses.id))
       .leftJoin(users, eq(academicResources.uploadedById, users.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(academicResources.createdAt));
+      .orderBy(desc(academicResources.createdAt))
+      .limit(search ? 50 : 100);
 
     return NextResponse.json(
       await toResourceResponses(rows.map(mapDrizzleResourceRow), currentUser)
@@ -188,9 +189,12 @@ export async function POST(req: NextRequest) {
         ? body.publicId
         : generatePublicId();
     const resolvedYear = academicYear || 'Unspecified Year';
-    const courseSlug = slugify(validCourse.shortName, 'general', 60);
+    const courseSlug = slugify(validCourse.shortName, '', 60);
     const yearSlug = slugify(resolvedYear, 'unspecified-year', 40);
-    const subjectSlug = slugify(subjectName, 'general', 120);
+    const subjectSlug = slugify(subjectName, '', 120);
+    if (!courseSlug || !subjectSlug) {
+      throw new ApiError(400, 'VALIDATION_FAILED');
+    }
 
     fileRef = toStorageRef(fileReceipt.bucket, fileReceipt.path);
 

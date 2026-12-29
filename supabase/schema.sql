@@ -238,6 +238,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_group_comment_like
     ON notifications (recipient_id, type, comment_id)
     WHERE type = 'COMMENT_LIKE' AND comment_id IS NOT NULL;
 
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS idx_posts_search_fts
+    ON posts USING gin (to_tsvector('english', coalesce(title, '') || ' ' || coalesce(content, '')));
+CREATE INDEX IF NOT EXISTS idx_posts_title_trgm ON posts USING gin (title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_posts_content_trgm ON posts USING gin (content gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_resources_search_fts
+    ON academic_resources USING gin (to_tsvector('english', coalesce(title, '') || ' ' || coalesce(subject_name, '')));
+CREATE INDEX IF NOT EXISTS idx_resources_title_trgm ON academic_resources USING gin (title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_resources_subject_trgm ON academic_resources USING gin (subject_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_users_username_trgm ON users USING gin (username gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_users_full_name_trgm ON users USING gin (full_name gin_trgm_ops);
+
 -- ============================================================================
 -- Least-Privilege Grants
 -- ============================================================================

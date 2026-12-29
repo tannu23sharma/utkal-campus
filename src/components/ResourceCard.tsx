@@ -164,7 +164,7 @@ export default function ResourceCard({
                     src={displayThumb}
                     alt={doc.title}
                     loading="lazy"
-                    className="w-full max-h-56 object-cover object-top rounded-xl bg-slate-100 dark:bg-slate-900"
+                    className="w-full h-56 object-cover object-top rounded-xl bg-slate-100 dark:bg-slate-900 select-none"
                   />
                 </button>
               ) : (
@@ -179,7 +179,7 @@ export default function ResourceCard({
                     src={displayThumb}
                     alt={doc.title}
                     loading="lazy"
-                    className="w-full max-h-56 object-cover object-top rounded-xl bg-slate-100 dark:bg-slate-900"
+                    className="w-full h-56 object-cover object-top rounded-xl bg-slate-100 dark:bg-slate-900 select-none"
                   />
                   <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-slate-900/75 text-white text-[11px] font-medium">
                     PDF

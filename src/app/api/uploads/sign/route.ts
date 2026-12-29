@@ -123,9 +123,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const courseSlug = slugify(validCourse.shortName, 'general', 60);
+      const courseSlug = slugify(validCourse.shortName, '', 60);
       const yearSlug = slugify(academicYear, 'unspecified-year', 40);
-      const subjectSlug = slugify(subjectName, 'general', 120);
+      const subjectSlug = slugify(subjectName, '', 120);
+      if (!courseSlug || !subjectSlug) {
+        throw new ApiError(400, 'VALIDATION_FAILED');
+      }
       const requestedId =
         typeof body.publicId === 'string' && /^[a-zA-Z0-9]{8,24}$/.test(body.publicId)
           ? body.publicId

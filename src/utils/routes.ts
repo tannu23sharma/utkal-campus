@@ -1,4 +1,4 @@
-export function slugify(value: unknown, fallback = 'general'): string {
+export function slugify(value: unknown, fallback = ''): string {
   if (!value) return fallback;
   const cleaned = String(value)
     .trim()
@@ -56,15 +56,15 @@ export function resourcePath(resourceOrId: ResourcePathInput | string | number):
     const publicId = resourceOrId.publicId || resourceOrId.id;
     const cSlug =
       resourceOrId.courseSlug ||
-      slugify(
-        resourceOrId.courseShortName || resourceOrId.courseName,
-        'general'
-      );
+      slugify(resourceOrId.courseShortName || resourceOrId.courseName);
     const ySlug =
       resourceOrId.yearSlug ||
       slugify(resourceOrId.academicYear, 'unspecified-year');
     const sSlug =
-      resourceOrId.subjectSlug || slugify(resourceOrId.subjectName, 'general');
+      resourceOrId.subjectSlug || slugify(resourceOrId.subjectName);
+    if (!cSlug || !sSlug) {
+      return `/resources/${encodeURIComponent(String(publicId))}`;
+    }
     return `/resources/${encodeURIComponent(cSlug)}/${encodeURIComponent(ySlug)}/${encodeURIComponent(sSlug)}/${encodeURIComponent(String(publicId))}`;
   }
   return `/resources/${encodeURIComponent(String(resourceOrId))}`;

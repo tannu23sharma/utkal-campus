@@ -125,7 +125,7 @@ export async function GET(req: NextRequest) {
     if (tag) conditions.push(eq(posts.announcementTag, tag));
     if (since) conditions.push(gte(posts.createdAt, since));
     if (search) {
-      const safeSearch = search.replace(/[%_,()]/g, ' ').trim();
+      const safeSearch = search.slice(0, 100).replace(/[%_,()]/g, ' ').trim();
       if (safeSearch) {
         const sOr = or(
           ilike(posts.title, `%${safeSearch}%`),

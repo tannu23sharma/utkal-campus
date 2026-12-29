@@ -6,10 +6,6 @@ import {
     Book2LinearIcon,
     BoxMinimalisticBoldIcon,
     BoxMinimalisticLinearIcon,
-    DocumentTextBoldIcon,
-    DocumentTextLinearIcon,
-    Home2BoldIcon,
-    Home2LinearIcon,
     MagnifierBoldIcon,
     MagnifierLinearIcon,
     UserLinearIcon,
@@ -28,6 +24,7 @@ import UserProfile from '../components/UserProfile';
 import SearchPage from '../components/SearchPage';
 import NotificationsPage from '../components/NotificationsPage';
 import NotificationBell from '../components/NotificationBell';
+import { NoticeActiveIcon, NoticeIcon, PostActiveIcon, PostIcon } from '../components/icons';
 
 const iconProps = {
     xmlns: 'http://www.w3.org/2000/svg',
@@ -63,10 +60,14 @@ export default function Home() {
     const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
     const [tabIndicator, setTabIndicator] = useState({ left: 0, width: 0, ready: false });
 
-    const [searchOpen, setSearchOpen] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [submittedQuery, setSubmittedQuery] = useState('');
-    const [searchAll, setSearchAll] = useState(false);
+    const initialQuery =
+        typeof window !== 'undefined'
+            ? (new URLSearchParams(window.location.search).get('q') || '').trim()
+            : '';
+    const [searchOpen, setSearchOpen] = useState(() => Boolean(initialQuery));
+    const [searchQuery, setSearchQuery] = useState(() => initialQuery);
+    const [submittedQuery, setSubmittedQuery] = useState(() => initialQuery);
+    const [searchAll, setSearchAll] = useState(() => Boolean(initialQuery));
     const homeTab = searchAll && submittedQuery
         ? 'ALL'
         : effectivePath.startsWith('/notices')
@@ -305,13 +306,22 @@ export default function Home() {
                             role="search"
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                setSubmittedQuery(searchQuery.trim());
-                                setSearchAll(Boolean(searchQuery.trim()));
+                                const nextQuery = searchQuery.trim();
+                                setSubmittedQuery(nextQuery);
+                                setSearchAll(Boolean(nextQuery));
                                 setSuggestions([]);
                                 setSearchFocused(false);
                                 searchInputRef.current?.blur();
+                                const targetPath =
+                                    pathname !== '/' && pathname !== '/posts'
+                                        ? '/posts'
+                                        : pathname;
+                                const nextUrl = nextQuery
+                                    ? `${targetPath}?q=${encodeURIComponent(nextQuery)}`
+                                    : targetPath;
+                                window.history.replaceState(null, '', nextUrl);
                                 if (pathname !== '/' && pathname !== '/posts') {
-                                    navigate('/posts');
+                                    navigate(nextUrl);
                                 }
                             }}
                             className="w-full flex items-center gap-2 min-h-[40px]"
@@ -324,6 +334,13 @@ export default function Home() {
                                     setSearchAll(false);
                                     setSuggestions([]);
                                     setSearchOpen(false);
+                                    if (window.location.search) {
+                                        window.history.replaceState(
+                                            null,
+                                            '',
+                                            window.location.pathname
+                                        );
+                                    }
                                 }}
                                 aria-label="Back"
                                 className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition shrink-0"
@@ -481,10 +498,10 @@ export default function Home() {
                             <div role="tablist" aria-label="Home sections" className="relative flex items-center justify-between gap-4 overflow-x-auto no-scrollbar border-b border-slate-200/50 dark:border-slate-800/50">
                                 {[
                                     ...(submittedQuery ? [{ key: 'ALL', label: 'All', Icon: MagnifierLinearIcon, ActiveIcon: MagnifierBoldIcon }] : []),
-                                    { key: 'POSTS', label: 'Home', Icon: Home2LinearIcon, ActiveIcon: Home2BoldIcon },
-                                    { key: 'ANNOUNCEMENTS', label: 'Notices', Icon: DocumentTextLinearIcon, ActiveIcon: DocumentTextBoldIcon },
+                                    { key: 'POSTS', label: submittedQuery ? 'Posts' : 'Feed', Icon: PostIcon, ActiveIcon: PostActiveIcon },
+                                    { key: 'ANNOUNCEMENTS', label: 'Notices', Icon: NoticeIcon, ActiveIcon: NoticeActiveIcon },
                                     { key: 'LOST_AND_FOUND', label: 'Claim Desk', Icon: BoxMinimalisticLinearIcon, ActiveIcon: BoxMinimalisticBoldIcon },
-                                    { key: 'RESOURCES', label: 'Academics', Icon: Book2LinearIcon, ActiveIcon: Book2BoldIcon },
+                                    { key: 'RESOURCES', label: submittedQuery ? 'Resources' : 'Academics', Icon: Book2LinearIcon, ActiveIcon: Book2BoldIcon },
                                 ].map((t) => {
                                     const active = homeTab === t.key;
                                     const TabIcon = active ? t.ActiveIcon : t.Icon;
@@ -550,12 +567,16 @@ export default function Home() {
                                 )}
                             </div>
                             </div>
-                            {homeTab === 'ALL' && submittedQuery && (
-                                <UnifiedSearchResults query={submittedQuery} />
-                            )}
+                            {submittedQuery ? (
+                                <UnifiedSearchResults
+                                    query={submittedQuery}
+                                    filter={homeTab}
+                                />
+                            ) : (
+                            <>
                             {visitedTabs.POSTS && (
                                 <div className={homeTab === 'POSTS' ? undefined : 'hidden'}>
-                                    <CampusFeed key="posts" searchQuery={submittedQuery} />
+                                    <CampusFeed key="posts" searchQuery="" />
                                 </div>
                             )}
                             {visitedTabs.ANNOUNCEMENTS && (
@@ -580,6 +601,8 @@ export default function Home() {
                                         categoryFilter="LOST_AND_FOUND"
                                     />
                                 </div>
+                            )}
+                            </>
                             )}
                         </div>
                     )}

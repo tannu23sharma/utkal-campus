@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@/lib/navigation';
 import api from '@/lib/apiClient';
 import type { PostItem, ResourceItem } from '@/types/campus';
 import { formatRelativeTime } from '../utils/formatTime';
+import { getFeedCache, setFeedCache } from '../utils/feedCache';
 
 interface SearchResultRow {
   key: string;
@@ -17,18 +18,54 @@ interface SearchResultRow {
   score: number;
 }
 
+function toPlainText(value: string): string {
+  return value
+    .replace(/^\s*\[(lost|found)\]\s*/i, '')
+    .replace(/\*{1,3}|_{1,3}|~~|`/g, '')
+    .replace(/^\s{0,3}(?:#{1,6}|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export type SearchResultFilter =
+  | 'ALL'
+  | 'POSTS'
+  | 'ANNOUNCEMENTS'
+  | 'LOST_AND_FOUND'
+  | 'RESOURCES';
+
 export default function UnifiedSearchResults({
   query = '',
+  filter = 'ALL',
 }: {
   query?: string;
+  filter?: SearchResultFilter;
 }) {
-  const [posts, setPosts] = useState<PostItem[]>([]);
-  const [resources, setResources] = useState<ResourceItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cached = getFeedCache('unified-search-index') as {
+    items?: PostItem[];
+    docs?: ResourceItem[];
+  } | null;
+  const [posts, setPosts] = useState<PostItem[]>(() => cached?.items || []);
+  const [resources, setResources] = useState<ResourceItem[]>(
+    () => cached?.docs || []
+  );
+  const [loading, setLoading] = useState(() => !cached);
+  const restoredScrollRef = useRef<string | null>(null);
+  const scrollKey = `scroll:unified-search:${filter}:${(query || '').trim().toLowerCase()}`;
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const existing = getFeedCache('unified-search-index') as {
+      items?: PostItem[];
+      docs?: ResourceItem[];
+    } | null;
+    if (existing) {
+      setPosts(existing.items || []);
+      setResources(existing.docs || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     Promise.all([
       api.get('/posts').catch(() => ({ data: [] })),
       api.get('/resources').catch(() => ({ data: [] })),
@@ -42,6 +79,7 @@ export default function UnifiedSearchResults({
         : resRes.data?.content || [];
       setPosts(pList);
       setResources(rList);
+      setFeedCache('unified-search-index', { items: pList, docs: rList });
       setLoading(false);
     });
     return () => {
@@ -49,46 +87,75 @@ export default function UnifiedSearchResults({
     };
   }, []);
 
+  useEffect(() => {
+    const handleScroll = () => {
+      try {
+        sessionStorage.setItem(scrollKey, String(window.scrollY));
+      } catch {
+      }
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [scrollKey]);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current === scrollKey) return;
+    restoredScrollRef.current = scrollKey;
+    try {
+      const saved = Number(sessionStorage.getItem(scrollKey) || '0');
+      if (Number.isFinite(saved) && saved > 0) {
+        requestAnimationFrame(() => window.scrollTo(0, saved));
+      }
+    } catch {
+    }
+  }, [loading, scrollKey]);
+
   const results = useMemo(() => {
     const q = (query || '').trim().toLowerCase();
     if (!q) return [];
 
     const items: SearchResultRow[] = [];
 
-    posts.forEach((p) => {
-      const title = (p.title || '').toLowerCase();
-      const content = (p.content || '').toLowerCase();
-      const author = (p.authorName || '').toLowerCase();
-      if (
-        !title.includes(q) &&
-        !content.includes(q) &&
-        !author.includes(q)
-      ) {
-        return;
-      }
-      const isAnnouncement = p.category === 'ANNOUNCEMENT';
-      const isLostFound = p.category === 'LOST_AND_FOUND';
-      const score = title.includes(q) ? 2 : 1;
-      const hasHeading = isAnnouncement || isLostFound;
-      items.push({
-        key: `${isAnnouncement ? 'ann' : isLostFound ? 'lf' : 'post'}-${p.id}`,
-        type: isAnnouncement
-          ? 'Announcement'
-          : isLostFound
-            ? 'Lost & Found'
-            : 'Post',
-        title: hasHeading && p.title ? p.title : p.content,
-        subtitle: isAnnouncement ? null : p.authorName,
-        snippet: hasHeading && p.title ? p.content : null,
-        createdAt: p.createdAt,
-        isPinned: Boolean(p.isPinned),
-        to: isAnnouncement ? `/notices/${p.id}` : `/posts/${p.id}`,
-        state: isAnnouncement ? { notice: p } : { post: p },
-        score,
+    if (filter !== 'RESOURCES') {
+      posts.forEach((p) => {
+        const isAnnouncement = p.category === 'ANNOUNCEMENT';
+        const isLostFound = p.category === 'LOST_AND_FOUND';
+        if (filter === 'POSTS' && (isAnnouncement || isLostFound)) return;
+        if (filter === 'ANNOUNCEMENTS' && !isAnnouncement) return;
+        if (filter === 'LOST_AND_FOUND' && !isLostFound) return;
+        const title = (p.title || '').toLowerCase();
+        const content = (p.content || '').toLowerCase();
+        const author = (p.authorName || '').toLowerCase();
+        if (
+          !title.includes(q) &&
+          !content.includes(q) &&
+          !author.includes(q)
+        ) {
+          return;
+        }
+        const score = title.includes(q) ? 2 : 1;
+        const hasHeading = isAnnouncement || isLostFound;
+        items.push({
+          key: `${isAnnouncement ? 'ann' : isLostFound ? 'lf' : 'post'}-${p.id}`,
+          type: isAnnouncement
+            ? 'Notice'
+            : isLostFound
+              ? 'ClaimDesk'
+              : 'Post',
+          title: toPlainText(hasHeading && p.title ? p.title : p.content),
+          subtitle: isAnnouncement ? null : p.authorName,
+          snippet: hasHeading && p.title ? toPlainText(p.content) : null,
+          createdAt: p.createdAt,
+          isPinned: Boolean(p.isPinned),
+          to: isAnnouncement ? `/notices/${p.id}` : `/posts/${p.id}`,
+          state: isAnnouncement ? { notice: p } : { post: p },
+          score,
+        });
       });
-    });
+    }
 
-    resources.forEach((r) => {
+    if (filter === 'ALL' || filter === 'RESOURCES') {
+      resources.forEach((r) => {
       const title = (r.title || '').toLowerCase();
       const subject = (r.subjectName || '').toLowerCase();
       const dept = (r.department || '').toLowerCase();
@@ -101,9 +168,9 @@ export default function UnifiedSearchResults({
       ) {
         return;
       }
-      const deptName = r.department || 'General';
+      const deptName = r.department || '';
       const yearName = r.academicYear?.trim() || 'Unspecified Year';
-      const subjName = (r.subjectName || 'General').trim();
+      const subjName = (r.subjectName || '').trim();
       const score = subject.includes(q) || title.includes(q) ? 2 : 1;
       items.push({
         key: `res-${r.id}`,
@@ -119,7 +186,8 @@ export default function UnifiedSearchResults({
         state: null,
         score,
       });
-    });
+      });
+    }
 
     return items.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -128,7 +196,7 @@ export default function UnifiedSearchResults({
         new Date(a.createdAt || 0).getTime()
       );
     });
-  }, [posts, resources, query]);
+  }, [posts, resources, query, filter]);
 
   if (loading) {
     return (
@@ -176,7 +244,7 @@ export default function UnifiedSearchResults({
             </div>
             {item.createdAt && <time>{formatRelativeTime(item.createdAt)}</time>}
           </div>
-          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-3">
             {item.title}
           </div>
           {item.snippet && (
