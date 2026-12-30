@@ -60,10 +60,10 @@ const TYPE_STYLES: Record<ToastType, { text: string; role: 'status' | 'alert' }>
 };
 
 function SwipeableToast({
-  toast,
-  style,
-  onDismiss,
-}: {
+                          toast,
+                          style,
+                          onDismiss,
+                        }: {
   toast: ToastEntry;
   style: { text: string; role: 'status' | 'alert' };
   onDismiss: (id: string) => void;
@@ -99,54 +99,59 @@ function SwipeableToast({
   };
 
   const opacity = Math.max(
-    0.25,
-    1 - Math.abs(offset.x) / 140 - offset.y / 100
+      0.25,
+      1 - Math.abs(offset.x) / 140 - offset.y / 100
   );
 
   return (
-    <div
-      role={style.role}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={finishDrag}
-      onPointerCancel={finishDrag}
-      style={{
-        transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
-        opacity,
-        touchAction: 'none',
-      }}
-      className={`w-fit max-w-full pointer-events-auto select-none cursor-grab active:cursor-grabbing rounded-xl bg-white dark:bg-slate-900 shadow-lg px-3.5 py-2.5 inline-flex items-center gap-3 ${
-        dragging ? '' : 'transition-all duration-200'
-      }`}
-    >
+      <div
+          role={style.role}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          style={{
+            transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
+            opacity,
+            touchAction: 'none',
+          }}
+          className={`w-fit max-w-full pointer-events-auto select-none cursor-grab active:cursor-grabbing rounded-xl bg-white dark:bg-slate-900 shadow-lg px-3.5 py-2.5 inline-flex items-center gap-3 ${
+              dragging ? '' : 'transition-all duration-200'
+          }`}
+      >
       <span
-        className={`min-w-0 text-[13px] font-medium leading-snug break-words ${style.text}`}
+          className={`min-w-0 text-[13px] font-medium leading-snug break-words ${style.text}`}
       >
         {toast.message}
       </span>
-      {toast.destructive &&
-        toast.action?.label &&
-        typeof toast.action?.onClick === 'function' && (
-          <button
-            type="button"
-            onClick={() => {
-              toast.action?.onClick();
-              onDismiss(toast.id);
-            }}
-            className="shrink-0 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline px-1 py-0.5"
-          >
-            {toast.action.label}
-          </button>
-        )}
-    </div>
+        {toast.destructive &&
+            toast.action?.label &&
+            typeof toast.action?.onClick === 'function' && (
+                <button
+                    type="button"
+                    onClick={() => {
+                      toast.action?.onClick();
+                      onDismiss(toast.id);
+                    }}
+                    className="shrink-0 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline px-1 py-0.5"
+                >
+                  {toast.action.label}
+                </button>
+            )}
+      </div>
   );
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
-    new Map()
+      new Map()
   );
+
+  useEffect(() => {
+    setPortalTarget(document.body);
+  }, []);
 
   const clearTimer = useCallback((id: string) => {
     const timer = timersRef.current.get(id);
@@ -157,88 +162,88 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const dismiss = useCallback(
-    (id: string) => {
-      clearTimer(id);
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    },
-    [clearTimer]
+      (id: string) => {
+        clearTimer(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      },
+      [clearTimer]
   );
 
   const scheduleDismiss = useCallback(
-    (id: string, duration: number) => {
-      clearTimer(id);
-      if (duration > 0) {
-        const timer = setTimeout(() => {
-          timersRef.current.delete(id);
-          setToasts((prev) => prev.filter((t) => t.id !== id));
-        }, duration);
-        timersRef.current.set(id, timer);
-      }
-    },
-    [clearTimer]
+      (id: string, duration: number) => {
+        clearTimer(id);
+        if (duration > 0) {
+          const timer = setTimeout(() => {
+            timersRef.current.delete(id);
+            setToasts((prev) => prev.filter((t) => t.id !== id));
+          }, duration);
+          timersRef.current.set(id, timer);
+        }
+      },
+      [clearTimer]
   );
 
   const show = useCallback(
-    (
-      type: ToastType,
-      message: unknown,
-      options: ToastOptions = {}
-    ): string | null => {
-      const safeMsg =
-        typeof message === 'string'
-          ? message.trim()
-          : String(message || '').trim();
-      if (!safeMsg) return null;
+      (
+          type: ToastType,
+          message: unknown,
+          options: ToastOptions = {}
+      ): string | null => {
+        const safeMsg =
+            typeof message === 'string'
+                ? message.trim()
+                : String(message || '').trim();
+        if (!safeMsg) return null;
 
-      const safeType: ToastType = TYPE_STYLES[type] ? type : 'info';
-      const duration = options.duration ?? DEFAULT_DURATIONS[safeType];
-      const requestedId = options.id?.trim() || null;
-      const targetId =
-        requestedId ||
-        `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const safeType: ToastType = TYPE_STYLES[type] ? type : 'info';
+        const duration = options.duration ?? DEFAULT_DURATIONS[safeType];
+        const requestedId = options.id?.trim() || null;
+        const targetId =
+            requestedId ||
+            `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      setToasts((prev) => {
-        if (requestedId) {
-          const withoutSameId = prev.filter((t) => t.id !== requestedId);
-          return [
-            ...withoutSameId,
+        setToasts((prev) => {
+          if (requestedId) {
+            const withoutSameId = prev.filter((t) => t.id !== requestedId);
+            return [
+              ...withoutSameId,
+              {
+                id: requestedId,
+                type: safeType,
+                message: safeMsg,
+                destructive: Boolean(options?.destructive),
+                action: options?.destructive ? options?.action || null : null,
+              },
+            ].slice(-MAX_TOASTS);
+          }
+          const existing = prev.find(
+              (t) => t.type === safeType && t.message === safeMsg
+          );
+          if (existing) {
+            return prev;
+          }
+          const next: ToastEntry[] = [
+            ...prev,
             {
-              id: requestedId,
+              id: targetId,
               type: safeType,
               message: safeMsg,
               destructive: Boolean(options?.destructive),
               action: options?.destructive ? options?.action || null : null,
             },
-          ].slice(-MAX_TOASTS);
-        }
-        const existing = prev.find(
-          (t) => t.type === safeType && t.message === safeMsg
-        );
-        if (existing) {
-          return prev;
-        }
-        const next: ToastEntry[] = [
-          ...prev,
-          {
-            id: targetId,
-            type: safeType,
-            message: safeMsg,
-            destructive: Boolean(options?.destructive),
-            action: options?.destructive ? options?.action || null : null,
-          },
-        ];
-        if (next.length > MAX_TOASTS) {
-          const evicted = next.slice(0, next.length - MAX_TOASTS);
-          evicted.forEach((t) => clearTimer(t.id));
-          return next.slice(next.length - MAX_TOASTS);
-        }
-        return next;
-      });
+          ];
+          if (next.length > MAX_TOASTS) {
+            const evicted = next.slice(0, next.length - MAX_TOASTS);
+            evicted.forEach((t) => clearTimer(t.id));
+            return next.slice(next.length - MAX_TOASTS);
+          }
+          return next;
+        });
 
-      scheduleDismiss(targetId, duration);
-      return targetId;
-    },
-    [clearTimer, scheduleDismiss]
+        scheduleDismiss(targetId, duration);
+        return targetId;
+      },
+      [clearTimer, scheduleDismiss]
   );
 
   useEffect(() => {
@@ -250,39 +255,37 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const api = useMemo<ToastContextValue>(
-    () => ({
-      success: (msg, opts) => show('success', msg, opts),
-      error: (msg, opts) => show('error', msg, opts),
-      warning: (msg, opts) => show('warning', msg, opts),
-      info: (msg, opts) => show('info', msg, opts),
-      dismiss,
-    }),
-    [show, dismiss]
+      () => ({
+        success: (msg, opts) => show('success', msg, opts),
+        error: (msg, opts) => show('error', msg, opts),
+        warning: (msg, opts) => show('warning', msg, opts),
+        info: (msg, opts) => show('info', msg, opts),
+        dismiss,
+      }),
+      [show, dismiss]
   );
 
-  const portalTarget = typeof document !== 'undefined' ? document.body : null;
-
   return (
-    <ToastContext.Provider value={api}>
-      {children}
-      {portalTarget &&
-        createPortal(
-          <div
-            aria-live="polite"
-            className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-[100] pointer-events-none flex flex-col items-end gap-2 max-w-[calc(100vw-2rem)] sm:max-w-sm"
-          >
-            {toasts.map((t) => (
-              <SwipeableToast
-                key={t.id}
-                toast={t}
-                style={TYPE_STYLES[t.type] || TYPE_STYLES.info}
-                onDismiss={dismiss}
-              />
-            ))}
-          </div>,
-          portalTarget
-        )}
-    </ToastContext.Provider>
+      <ToastContext.Provider value={api}>
+        {children}
+        {portalTarget &&
+            createPortal(
+                <div
+                    aria-live="polite"
+                    className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-[100] pointer-events-none flex flex-col items-end gap-2 max-w-[calc(100vw-2rem)] sm:max-w-sm"
+                >
+                  {toasts.map((t) => (
+                      <SwipeableToast
+                          key={t.id}
+                          toast={t}
+                          style={TYPE_STYLES[t.type] || TYPE_STYLES.info}
+                          onDismiss={dismiss}
+                      />
+                  ))}
+                </div>,
+                portalTarget
+            )}
+      </ToastContext.Provider>
   );
 }
 
