@@ -81,12 +81,15 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
     }, [cacheKey, categoryFilter]);
 
     useEffect(() => {
-        const cached = getFeedCache(cacheKey) as { items?: PostItem[] } | null;
+        const cached = getFeedCache(cacheKey) as { items?: PostItem[]; updatedAt?: number } | null;
         if (cached?.items) {
             setPosts(cached.items);
             setLoading(false);
             setBufferedPosts([]);
-            fetchPosts({ background: true });
+            const ageMs = Date.now() - (cached.updatedAt ?? 0);
+            if (ageMs > 60_000) {
+                fetchPosts({ background: true });
+            }
         } else {
             setPosts([]);
             setBufferedPosts([]);
@@ -99,7 +102,7 @@ export default function CampusFeed({ searchQuery = '', categoryFilter = null }: 
             if (document.visibilityState === 'visible') {
                 fetchPosts({ background: true });
             }
-        }, 20000);
+        }, 120_000);
         return () => clearInterval(timer);
     }, [cacheKey, fetchPosts]);
 

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import AppProviders from '@/components/AppProviders';
+import OfflineBanner from '@/components/OfflineBanner';
 import './globals.css';
 
 const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
@@ -73,6 +74,7 @@ export default async function RootLayout({
         />
       </head>
       <body>
+        <OfflineBanner />
         <AppProviders>{children}</AppProviders>
       </body>
     </html>
