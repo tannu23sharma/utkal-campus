@@ -419,7 +419,7 @@ export default function PostCard({
                             if (navigator.share) {
                                 await waitForPressFeedback();
                                 try {
-                                    await navigator.share({ title: post.title, text: post.content, url });
+                                    await navigator.share({ url });
                                 } catch {
                                 }
                             } else if (navigator.clipboard) {

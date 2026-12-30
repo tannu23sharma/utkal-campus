@@ -37,7 +37,9 @@ export async function POST(
       liked = true;
     }
 
-    await reconcilePostLikeNotification(post, liked);
+    if (currentUser.id !== Number(post.author_id)) {
+      await reconcilePostLikeNotification(post, liked);
+    }
 
     const totalRows = await db
       .select({ value: count() })
