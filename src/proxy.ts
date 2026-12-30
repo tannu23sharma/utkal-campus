@@ -6,6 +6,7 @@ const PUBLIC_API_PREFIXES = [
   '/api/courses',
   '/api/departments',
   '/api/og',
+  '/api/media',
   '/api/link-preview',
   '/api/auth/supabase',
 ];
@@ -25,7 +26,7 @@ function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse
     'camera=(), microphone=(), geolocation=()'
   );
   if (
-    pathname.startsWith('/api/') ||
+    (pathname.startsWith('/api/') && !pathname.startsWith('/api/media/')) ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/settings') ||
     pathname.startsWith('/account') ||

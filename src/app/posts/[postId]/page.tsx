@@ -32,6 +32,40 @@ export async function generateMetadata({
   }
 }
 
-export default function PostDetailPage() {
-  return <PostDetailClient />;
+export default async function PostDetailPage({
+  params,
+}: {
+  params: Promise<{ postId: string }>;
+}) {
+  const { postId } = await params;
+  const origin = (process.env.APP_URL ?? '').replace(/\/$/, '');
+  let jsonLd: string | null = null;
+  try {
+    const meta = await resolveOgMeta(`/posts/${postId}`, origin);
+    jsonLd = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'DiscussionForumPosting',
+      headline: meta.title,
+      text: meta.description,
+      url: `${origin}/posts/${postId}`,
+      image: meta.image,
+      publisher: {
+        '@type': 'Organization',
+        name: 'Utkal Campus',
+      },
+    }).replace(/</g, '\\u003c');
+  } catch {
+  }
+
+  return (
+    <>
+      {jsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLd }}
+        />
+      )}
+      <PostDetailClient />
+    </>
+  );
 }

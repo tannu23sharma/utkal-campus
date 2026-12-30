@@ -410,7 +410,7 @@ export default function PostDetail() {
                                 const url = getItemShareUrl(seg);
                                 if (navigator.share) {
                                     try {
-                                        await navigator.share({ title: seg.title, text: seg.content, url });
+                                        await navigator.share({ url });
                                     } catch {
                                     }
                                 } else if (navigator.clipboard) {
@@ -1015,7 +1015,7 @@ export default function PostDetail() {
                                     const url = getItemShareUrl(post);
                                     if (navigator.share) {
                                         try {
-                                            await navigator.share({ title: post.title, text: post.content, url });
+                                            await navigator.share({ url });
                                         } catch {
                                         }
                                     } else if (navigator.clipboard) {
@@ -1226,7 +1226,7 @@ export default function PostDetail() {
                                                 const url = `${window.location.origin}/posts/${postId}#comment-${c.id}`;
                                                 if (navigator.share) {
                                                     try {
-                                                        await navigator.share({ text: c.content || 'Comment', url });
+                                                        await navigator.share({ url });
                                                     } catch {
                                                     }
                                                 } else if (navigator.clipboard) {

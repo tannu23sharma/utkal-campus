@@ -6,12 +6,14 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: '/',
+        allow: ['/', '/api/media/'],
         disallow: [
           '/admin',
           '/account',
           '/settings',
           '/notifications',
+          '/bookmarks',
+          '/login',
           '/api/',
           '/auth/',
         ],

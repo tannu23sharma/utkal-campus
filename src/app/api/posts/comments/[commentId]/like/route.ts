@@ -18,7 +18,7 @@ export async function POST(
     }
 
     const exists = await db
-      .select({ id: comments.id })
+      .select({ id: comments.id, authorId: comments.authorId })
       .from(comments)
       .where(eq(comments.id, id))
       .limit(1);
@@ -49,7 +49,9 @@ export async function POST(
       liked = true;
     }
 
-    await reconcileCommentLikeNotification(id, liked);
+    if (currentUser.id !== Number(exists[0].authorId)) {
+      await reconcileCommentLikeNotification(id, liked);
+    }
 
     const totalRows = await db
       .select({ value: count() })
