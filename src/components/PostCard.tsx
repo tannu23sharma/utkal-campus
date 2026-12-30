@@ -10,12 +10,17 @@ import {
     BookmarkBoldIcon,
     BookmarkLinearIcon,
     ChatRoundDotsLinearIcon,
-    HeartBoldIcon,
-    HeartLinearIcon,
     MenuDotsBoldIcon,
     ShareLinearIcon,
 } from '@solar-icons/react';
+import HeartBurst from './HeartBurst';
 import ConfirmModal from './ConfirmModal';
+import ReportPostSheet from './ReportPostSheet';
+import { savePostMorphOrigin } from '../utils/postMorph';
+import { saveComposeOrigin } from '../utils/composeMorph';
+import { setCachedPost } from '../utils/feedCache';
+import { waitForPressFeedback } from '../utils/pressFeedback';
+import { playSound } from '@/lib/sounds';
 import UrlPreviewCard from './UrlPreviewCard';
 import { renderSafeMarkdown } from '../utils/renderSafeMarkdown';
 import { extractUrlsAndTrim } from '../utils/extractFirstUrl';
@@ -23,6 +28,7 @@ import { readStorageJson } from '../utils/storage';
 import Avatar from './Avatar';
 import { ContentCardMenu, type ContentCardMenuItem } from './ContentCard';
 import InlineAuthorRow from './InlineAuthorRow';
+import OdometerCount from './OdometerCount';
 import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
 import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/claimDesk';
@@ -124,6 +130,7 @@ export default function PostCard({
     const [pendingDeleteCommentId, setPendingDeleteCommentId] = useState<number | null>(null);
     const [deletingComment, setDeletingComment] = useState(false);
     const [confirmResolveOpen, setConfirmResolveOpen] = useState(false);
+    const [reportSheetOpen, setReportSheetOpen] = useState(false);
     const [resolving, setResolving] = useState(false);
 
     const handleConfirmResolve = async () => {
@@ -173,7 +180,11 @@ export default function PostCard({
         <article
             onMouseEnter={prefetchPost}
             onFocus={prefetchPost}
-            onClick={() => navigate(getItemSharePath(post), { state: { post } })}
+            onClick={(e) => {
+                setCachedPost(post);
+                savePostMorphOrigin(e.currentTarget);
+                navigate(getItemSharePath(post), { state: { post } });
+            }}
             className={`py-2.5 px-2 sm:px-3 ${
                 hideBottomDivider || post.category === 'ANNOUNCEMENT' || post.category === 'LOST_AND_FOUND'
                     ? 'border-b-0'
@@ -261,10 +272,7 @@ export default function PostCard({
                                                   tone: 'danger' as const,
                                                   onSelect: () => {
                                                       setShowMenu(false);
-                                                      const reason = window.prompt('Why are you reporting this post?');
-                                                      if (reason && reason.trim()) {
-                                                          toast.info('Post reported.');
-                                                      }
+                                                      setReportSheetOpen(true);
                                                   },
                                               },
                                           ] satisfies ContentCardMenuItem[])
@@ -350,12 +358,13 @@ export default function PostCard({
                         onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            saveComposeOrigin(e.currentTarget);
                             navigate(`/posts/${post.id}/reply`, { state: { post } });
                         }}
-                        className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                        className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                     >
                         <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100 shrink-0" />
-                        <span className="tabular-nums min-w-[2ch] text-left">{post.commentCount}</span>
+                        <OdometerCount value={post.commentCount} className="min-w-[2ch] text-left" />
                     </button>
 
                     <button
@@ -363,6 +372,9 @@ export default function PostCard({
                         onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            if (post.likedByCurrentUser) {
+                                playSound('engage.unlike');
+                            }
                             onToggleLike();
                         }}
                         className={`min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 transition ${
@@ -371,12 +383,8 @@ export default function PostCard({
                                 : 'text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
                         }`}
                     >
-                        {post.likedByCurrentUser ? (
-                            <HeartBoldIcon className="w-4 h-4" />
-                        ) : (
-                            <HeartLinearIcon className="w-4 h-4 shrink-0" />
-                        )}
-                        <span className="tabular-nums min-w-[2ch] text-left">{post.likeCount}</span>
+                        <HeartBurst liked={Boolean(post.likedByCurrentUser)} />
+                        <OdometerCount value={post.likeCount} className="min-w-[2ch] text-left" />
                     </button>
 
                     <button
@@ -384,6 +392,7 @@ export default function PostCard({
                         onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            playSound(bookmarked ? 'engage.unbookmark' : 'engage.bookmark');
                             toggleBookmark();
                         }}
                         aria-label="Bookmark"
@@ -398,7 +407,7 @@ export default function PostCard({
                         ) : (
                             <BookmarkLinearIcon className="w-4 h-4 shrink-0" />
                         )}
-                        <span className="tabular-nums min-w-[2ch] text-left">{(post.bookmarkCount || 0) + (bookmarked ? 1 : 0)}</span>
+                        <OdometerCount value={(post.bookmarkCount || 0) + (bookmarked ? 1 : 0)} className="min-w-[2ch] text-left" />
                     </button>
 
                     <button
@@ -408,6 +417,7 @@ export default function PostCard({
                             e.stopPropagation();
                             const url = getItemShareUrl(post);
                             if (navigator.share) {
+                                await waitForPressFeedback();
                                 try {
                                     await navigator.share({ title: post.title, text: post.content, url });
                                 } catch {
@@ -418,7 +428,7 @@ export default function PostCard({
                             }
                         }}
                         aria-label="Share"
-                        className="min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                        className="min-h-[40px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                     >
                         <ShareLinearIcon className="w-4 h-4" />
                     </button>
@@ -620,6 +630,11 @@ export default function PostCard({
                 loading={resolving}
                 onCancel={() => setConfirmResolveOpen(false)}
                 onConfirm={handleConfirmResolve}
+            />
+            <ReportPostSheet
+                isOpen={reportSheetOpen}
+                postId={post.id}
+                onClose={() => setReportSheetOpen(false)}
             />
         </article>
     );

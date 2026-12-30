@@ -13,6 +13,7 @@ import {
 import api from "@/lib/apiClient";
 import type { PostItem, UserProfile as UserProfileType } from '@/types/campus';
 import { clearAuthSession } from '../utils/authSession';
+import { saveComposeOrigin } from '../utils/composeMorph';
 import { readStorageJson } from '../utils/storage';
 import { DEFAULT_OG, applyOgMeta } from '../utils/ogMeta';
 import Avatar from '../components/Avatar';
@@ -179,10 +180,10 @@ export default function Home() {
     }, [searchOpen, searchQuery]);
 
     const [prefs, setPrefs] = useState(() =>
-        readStorageJson('userPreferences', { emailNotifs: true, pushNotifs: true })
+        readStorageJson('userPreferences', { pushNotifs: true })
     );
     const [privacy, setPrivacy] = useState(() =>
-        readStorageJson('userPrivacy', { scope: 'ALL', showPhoto: true })
+        readStorageJson('userPrivacy', { scope: 'ALL' })
     );
     const token = localStorage.getItem('token');
     const user = readStorageJson<Partial<UserProfileType> | null>('user', null);
@@ -453,7 +454,7 @@ export default function Home() {
                             aria-label="Profile"
                             className="w-10 h-10 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         >
-                            {user?.profilePictureUrl && privacy?.showPhoto ? (
+                            {user?.profilePictureUrl ? (
                                 <Avatar
                                     src={user.profilePictureUrl}
                                     name={user.fullName}
@@ -642,7 +643,8 @@ export default function Home() {
             {isAuthenticated && activeTab !== 'PROFILE' && activeTab !== 'REPOSITORY' && !(activeTab === 'HOME' && homeTab === 'RESOURCES') && (
                 <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                        saveComposeOrigin(e.currentTarget);
                         const target =
                             activeTab === 'ANNOUNCEMENTS'
                                 ? '/compose?type=announcement'
@@ -652,7 +654,7 @@ export default function Home() {
                         navigate(target);
                     }}
                     aria-label="Create"
-                    className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg flex items-center justify-center text-2xl font-light transition-colors"
+                    className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-indigo-600 hover:bg-indigo-700 active:scale-90 text-white shadow-lg flex items-center justify-center text-2xl font-light transition-[transform,background-color] duration-150 ease-out"
                 >
                     +
                 </button>

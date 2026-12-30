@@ -4,10 +4,11 @@ import {
   BookmarkBoldIcon,
   BookmarkLinearIcon,
   ChatRoundDotsLinearIcon,
-  HeartBoldIcon,
-  HeartLinearIcon,
   ShareLinearIcon,
 } from '@solar-icons/react';
+import HeartBurst from './HeartBurst';
+import { waitForPressFeedback } from '../utils/pressFeedback';
+import OdometerCount from './OdometerCount';
 
 export interface ActionBarProps {
   liked?: boolean;
@@ -43,6 +44,7 @@ export default function ActionBar({
     e.stopPropagation();
     const url = shareUrl || window.location.href;
     if (navigator.share) {
+      await waitForPressFeedback();
       try {
         await navigator.share({ title: shareTitle, text: shareText, url });
       } catch {
@@ -66,10 +68,10 @@ export default function ActionBar({
           onComment?.();
         }}
         aria-label="Comment"
-        className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+        className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
       >
         <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
-        <span>{commentCount}</span>
+        <OdometerCount value={commentCount} />
       </button>
 
       <button
@@ -86,12 +88,8 @@ export default function ActionBar({
             : 'text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
         }`}
       >
-        {liked ? (
-          <HeartBoldIcon className="w-4 h-4" />
-        ) : (
-          <HeartLinearIcon className="w-4 h-4" />
-        )}
-        <span>{likeCount}</span>
+        <HeartBurst liked={Boolean(liked)} />
+        <OdometerCount value={likeCount} />
       </button>
 
       <button
@@ -113,14 +111,14 @@ export default function ActionBar({
         ) : (
           <BookmarkLinearIcon className="w-4 h-4" />
         )}
-        <span>{bookmarkCount}</span>
+        <OdometerCount value={bookmarkCount} />
       </button>
 
       <button
         type="button"
         onClick={handleShare}
         aria-label="Share"
-        className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+        className="min-h-[32px] px-1.5 font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
       >
         <ShareLinearIcon className="w-4 h-4" />
       </button>

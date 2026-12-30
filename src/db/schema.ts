@@ -274,6 +274,27 @@ export const siteControls = pgTable('site_controls', {
     .defaultNow(),
 });
 
+export const postReports = pgTable('post_reports', {
+  id: bigint('id', { mode: 'number' }).generatedByDefaultAsIdentity().primaryKey(),
+  postId: bigint('post_id', { mode: 'number' })
+    .notNull()
+    .references(() => posts.id, { onDelete: 'cascade' }),
+  reporterId: bigint('reporter_id', { mode: 'number' })
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  reason: varchar('reason', { length: 64 }).notNull(),
+  details: varchar('details', { length: 300 }),
+  status: varchar('status', { length: 24 }).notNull().default('OPEN'),
+  reviewedById: bigint('reviewed_by_id', { mode: 'number' }).references(
+    () => users.id,
+    { onDelete: 'set null' }
+  ),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const adminAuditLogs = pgTable('admin_audit_logs', {
   id: bigint('id', { mode: 'number' }).generatedByDefaultAsIdentity().primaryKey(),
   actorId: bigint('actor_id', { mode: 'number' }),

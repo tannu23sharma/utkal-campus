@@ -28,6 +28,7 @@ import { useToast } from '../context/ToastContext';
 import { usePublishQueue } from '../context/PublishQueueContext';
 import { compressForUpload } from '../utils/compressUpload';
 import { COMPOSER_EMBEDS, type ComposerEmbedType } from '../utils/composerEmbeds';
+import { getComposeOrigin } from '../utils/composeMorph';
 import { cropFileTo3x4, type CropTransform } from '../utils/cropImageTo3x4';
 import PostImageCropModal from '../components/PostImageCropModal';
 import CreateResource from './CreateResource';
@@ -437,19 +438,34 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
         navigate(targetRoute, { replace: true });
     };
 
+    const [closing, setClosing] = useState(false);
+    const composeOrigin = getComposeOrigin();
+    const handleClose = () => {
+        if (closing) return;
+        setClosing(true);
+        window.setTimeout(() => {
+            goBack();
+        }, 420);
+    };
+
     return (
         <div
             style={{
                 height: viewport.height ? `${viewport.height}px` : '100dvh',
-                transform: viewport.offsetTop ? `translateY(${viewport.offsetTop}px)` : undefined,
+                top: viewport.offsetTop ? `${viewport.offsetTop}px` : '0px',
+                ['--compose-cx' as string]: composeOrigin.cx,
+                ['--compose-cy' as string]: composeOrigin.cy,
+                ['--compose-r' as string]: composeOrigin.r,
             }}
-            className="overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            className={`fixed inset-x-0 overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+                closing ? 'compose-morph-out' : 'compose-morph-in'
+            }`}
         >
             <header className="shrink-0 z-10 flex items-center justify-between px-4 h-14 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur max-w-2xl w-full mx-auto">
                 <div className="flex items-center gap-1 min-w-0">
                     <button
                         type="button"
-                        onClick={goBack}
+                        onClick={handleClose}
                         aria-label="Back"
                         className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition shrink-0"
                     >

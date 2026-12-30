@@ -74,7 +74,15 @@ export default function ThemeToggle() {
             aria-checked={active}
             aria-label={label}
             title={label}
-            onClick={() => setMode(id)}
+            onClick={() => {
+              if (id === mode) return;
+              const root = document.documentElement;
+              root.classList.add('theme-transitioning');
+              setMode(id);
+              window.setTimeout(() => {
+                root.classList.remove('theme-transitioning');
+              }, 750);
+            }}
             className={`w-7 h-7 rounded-full inline-flex items-center justify-center transition ${
               active
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
