@@ -18,6 +18,8 @@ import FormattingToolbar from '../components/FormattingToolbar';
 import { useToast } from '../context/ToastContext';
 import { compressForUpload } from '../utils/compressUpload';
 import { getApiErrorMessage } from '../utils/errorCatalog';
+import { getComposeOrigin } from '../utils/composeMorph';
+import { playSound } from '@/lib/sounds';
 
 const ALLOWED_MIME = [
     'image/jpeg',
@@ -196,6 +198,7 @@ export default function PostReply() {
                 media: uploadedMedia,
             });
 
+            playSound('action.publish');
             toast.success('Reply posted.');
             navigate(`/posts/${postId}`, {
                 replace: true,
@@ -213,19 +216,34 @@ export default function PostReply() {
 
     handleSubmitRef.current = handleSubmit;
 
+    const [closing, setClosing] = useState(false);
+    const composeOrigin = getComposeOrigin();
+    const handleClose = () => {
+        if (closing) return;
+        setClosing(true);
+        window.setTimeout(() => {
+            goBack();
+        }, 420);
+    };
+
     return (
         <div
             style={{
                 height: viewport.height ? `${viewport.height}px` : '100dvh',
-                transform: viewport.offsetTop ? `translateY(${viewport.offsetTop}px)` : undefined,
+                top: viewport.offsetTop ? `${viewport.offsetTop}px` : '0px',
+                ['--compose-cx' as string]: composeOrigin.cx,
+                ['--compose-cy' as string]: composeOrigin.cy,
+                ['--compose-r' as string]: composeOrigin.r,
             }}
-            className="overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors"
+            className={`fixed inset-x-0 overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors ${
+                closing ? 'compose-morph-out' : 'compose-morph-in'
+            }`}
         >
             <header className="shrink-0 z-10 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur">
                 <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
                     <button
                         type="button"
-                        onClick={goBack}
+                        onClick={handleClose}
                         aria-label="Close"
                         className="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition"
                     >

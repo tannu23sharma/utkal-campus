@@ -19,9 +19,11 @@ import { useToast } from '../context/ToastContext';
 import { getItemSharePath, getItemShareUrl } from '../utils/shareUrl';
 import { LOST_FOUND_META, parseLostFoundDetails } from '../utils/claimDesk';
 import { getApiErrorMessage } from '../utils/errorCatalog';
-import { clearFeedCache } from '../utils/feedCache';
+import { clearFeedCache, getCachedPost, setCachedPost } from '../utils/feedCache';
 import PostPhotos from '../components/PostPhotos';
 import PostEmbedBox from '../components/PostEmbedBox';
+import OdometerCount from '../components/OdometerCount';
+import { getPostMorphOrigin } from '../utils/postMorph';
 
 interface ReplyTarget {
     commentId: number;
@@ -71,7 +73,14 @@ export default function PostDetail() {
     locationStateRef.current = location.state;
 
     useEffect(() => {
-        const nextPost = locationStateRef.current?.post || locationStateRef.current?.notice || null;
+        const nextPost =
+            locationStateRef.current?.post ||
+            locationStateRef.current?.notice ||
+            getCachedPost<PostItem>(postId) ||
+            null;
+        if (nextPost) {
+            setCachedPost(nextPost);
+        }
         setPost(nextPost);
         setLoadingPost(!nextPost);
         setLiked(Boolean(nextPost?.likedByMe ?? nextPost?.likedByCurrentUser));
@@ -357,10 +366,10 @@ export default function PostDetail() {
                         <button
                             type="button"
                             onClick={() => navigate(`/posts/${seg.id}/reply`, { state: { post: seg } })}
-                            className="min-h-[32px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                            className="min-h-[32px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                         >
                             <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
-                            <span>{seg.commentCount || 0}</span>
+                            <OdometerCount value={seg.commentCount || 0} />
                         </button>
                         <button
                             type="button"
@@ -376,7 +385,7 @@ export default function PostDetail() {
                             ) : (
                                 <HeartLinearIcon className="w-4 h-4" />
                             )}
-                            <span>{seg.likeCount || 0}</span>
+                            <OdometerCount value={seg.likeCount || 0} />
                         </button>
                         <button
                             type="button"
@@ -393,6 +402,7 @@ export default function PostDetail() {
                             ) : (
                                 <BookmarkLinearIcon className="w-4 h-4" />
                             )}
+                            <OdometerCount value={(seg.bookmarkCount || 0) + (isSegBookmarked ? 1 : 0)} />
                         </button>
                         <button
                             type="button"
@@ -409,7 +419,7 @@ export default function PostDetail() {
                                 }
                             }}
                             aria-label="Share segment"
-                            className="min-h-[32px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                            className="min-h-[32px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                         >
                             <ShareLinearIcon className="w-4 h-4" />
                         </button>
@@ -730,6 +740,16 @@ export default function PostDetail() {
         }
     };
 
+    const [closingDetail, setClosingDetail] = useState(false);
+    const morphOrigin = getPostMorphOrigin();
+    const handleBack = () => {
+        if (closingDetail) return;
+        setClosingDetail(true);
+        window.setTimeout(() => {
+            goBack();
+        }, 280);
+    };
+
     const backLabel =
         location.pathname.startsWith('/notices') || post?.category === 'ANNOUNCEMENT'
             ? 'Back to Notices'
@@ -738,13 +758,25 @@ export default function PostDetail() {
               : 'Back to Posts';
 
     return (
-        <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+        <div
+            style={
+                morphOrigin
+                    ? {
+                          ['--pm-dx' as string]: morphOrigin.dx,
+                          ['--pm-dy' as string]: morphOrigin.dy,
+                          ['--pm-sx' as string]: morphOrigin.scaleX,
+                          ['--pm-sy' as string]: morphOrigin.scaleY,
+                      }
+                    : undefined
+            }
+            className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors"
+        >
             <header className="sticky top-0 z-10 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur">
                 <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
                     <div className="flex items-center gap-2 min-w-0">
                         <button
                             type="button"
-                            onClick={goBack}
+                            onClick={handleBack}
                             className="min-h-[40px] flex items-center gap-1.5 -ml-1.5 px-2 rounded-full hover:bg-slate-200/70 dark:hover:bg-slate-800 transition text-sm font-semibold text-slate-700 dark:text-slate-200 truncate"
                             aria-label={backLabel}
                         >
@@ -755,7 +787,11 @@ export default function PostDetail() {
                 </div>
             </header>
 
-            <main className="max-w-2xl mx-auto px-4 py-3 space-y-3">
+            <main
+                className={`max-w-2xl mx-auto px-4 py-3 space-y-3 ${
+                    closingDetail ? 'post-morph-out' : 'post-morph-in'
+                }`}
+            >
                 {loadingPost ? (
                     <div className="py-4 space-y-3 animate-pulse">
                         <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
@@ -932,10 +968,10 @@ export default function PostDetail() {
                             <button
                                 type="button"
                                 onClick={() => navigate(`/posts/${post.id}/reply`, { state: { post } })}
-                                className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                                className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                             >
                                 <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
-                                <span>{post.commentCount ?? comments.length}</span>
+                                <OdometerCount value={post.commentCount ?? comments.length} />
                             </button>
 
                             <button
@@ -952,7 +988,7 @@ export default function PostDetail() {
                                 ) : (
                                     <HeartLinearIcon className="w-4 h-4" />
                                 )}
-                                <span>{likeCount}</span>
+                                <OdometerCount value={likeCount} />
                             </button>
 
                             <button
@@ -970,7 +1006,7 @@ export default function PostDetail() {
                                 ) : (
                                     <BookmarkLinearIcon className="w-4 h-4" />
                                 )}
-                                <span>{(post.bookmarkCount || 0) + (bookmarked ? 1 : 0)}</span>
+                                <OdometerCount value={(post.bookmarkCount || 0) + (bookmarked ? 1 : 0)} />
                             </button>
 
                             <button
@@ -988,7 +1024,7 @@ export default function PostDetail() {
                                     }
                                 }}
                                 aria-label="Share"
-                                className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                                className="font-medium flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                             >
                                 <ShareLinearIcon className="w-4 h-4" />
                             </button>
@@ -1142,7 +1178,7 @@ export default function PostDetail() {
                                             ) : (
                                                 <HeartLinearIcon className="w-4 h-4" />
                                             )}
-                                            <span>{c.likeCount || 0}</span>
+                                            <OdometerCount value={c.likeCount || 0} />
                                         </button>
                                         <button
                                             type="button"
@@ -1156,7 +1192,7 @@ export default function PostDetail() {
                                                 });
                                                 setReplyText('');
                                             }}
-                                            className="min-h-[36px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                                            className="min-h-[36px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                                         >
                                             <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
                                             <span>Reply</span>
@@ -1180,6 +1216,7 @@ export default function PostDetail() {
                                             ) : (
                                                 <BookmarkLinearIcon className="w-4 h-4" />
                                             )}
+                                            <OdometerCount value={c.bookmarkCount || 0} />
                                         </button>
                                         <button
                                             type="button"
@@ -1197,7 +1234,7 @@ export default function PostDetail() {
                                                 }
                                             }}
                                             aria-label="Share comment"
-                                            className="min-h-[36px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                                            className="min-h-[36px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                                         >
                                             <ShareLinearIcon className="w-4 h-4" />
                                         </button>
@@ -1273,7 +1310,7 @@ export default function PostDetail() {
                                                                 ) : (
                                                                     <HeartLinearIcon className="w-4 h-4" />
                                                                 )}
-                                                                <span>{r.likeCount || 0}</span>
+                                                                <OdometerCount value={r.likeCount || 0} />
                                                             </button>
                                                             <button
                                                                 type="button"
@@ -1287,7 +1324,7 @@ export default function PostDetail() {
                                                                     });
                                                                     setReplyText('');
                                                                 }}
-                                                                className="min-h-[36px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                                                                className="min-h-[36px] px-1 flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 active:scale-90 transition-[transform,color] duration-150 ease-out"
                                                             >
                                                                 <ChatRoundDotsLinearIcon className="w-4 h-4 -scale-x-100" />
                                                                 <span>Reply</span>
@@ -1311,6 +1348,7 @@ export default function PostDetail() {
                                                                 ) : (
                                                                     <BookmarkLinearIcon className="w-4 h-4" />
                                                                 )}
+                                                                <OdometerCount value={r.bookmarkCount || 0} />
                                                             </button>
                                                         </div>
                                                         {replyTarget?.commentId === r.id && renderReplyForm(r.authorName)}

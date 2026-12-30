@@ -139,6 +139,10 @@ export default function PublicLanding() {
     }
   }, []);
 
+  if (hasToken === null) {
+    return <div className="min-h-dvh bg-slate-50 dark:bg-slate-950" />;
+  }
+
   if (hasToken) {
     return <Home />;
   }

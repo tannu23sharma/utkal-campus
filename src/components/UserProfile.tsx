@@ -86,9 +86,47 @@ export default function UserProfile() {
             : DEFAULT_OG
     );
     const [bookmarkedPosts, setBookmarkedPosts] = useState<PostItem[]>(() => initialCachedProfile?.bookmarkedPosts || []);
+    const [bookmarkedComments, setBookmarkedComments] = useState<
+        Array<{
+            id: number;
+            content: string;
+            createdAt: string;
+            postId: number;
+            postPublicId: string | null;
+            isReply: boolean;
+            authorName: string;
+            authorUsername: string | null;
+        }>
+    >([]);
+
     const [activityPosts, setActivityPosts] = useState<ActivityItem[]>(() => initialCachedProfile?.activityPosts || []);
     const [loading, setLoading] = useState(() => !initialCachedProfile?.profile);
     const [activeSection, setActiveSection] = useState<ProfileSection>('POSTS');
+    useEffect(() => {
+        if (activeSection !== 'BOOKMARKS') return;
+        let active = true;
+        api.get<{
+            items: Array<{
+                id: number;
+                content: string;
+                createdAt: string;
+                postId: number;
+                postPublicId: string | null;
+                isReply: boolean;
+                authorName: string;
+                authorUsername: string | null;
+            }>;
+        }>('/profile/bookmarked-comments')
+            .then(({ data }) => {
+                if (active) {
+                    setBookmarkedComments(Array.isArray(data?.items) ? data.items : []);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [activeSection]);
     const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
     const [tabIndicator, setTabIndicator] = useState({ left: 0, width: 0, ready: false });
     useEffect(() => {
@@ -359,7 +397,7 @@ export default function UserProfile() {
                               }
                             : undefined
                     }
-                    className={`relative -mx-3 sm:-mx-4 h-32 bg-slate-200 dark:bg-slate-800/80 overflow-hidden group ${
+                    className={`no-press relative -mx-3 sm:-mx-4 h-32 bg-slate-200 dark:bg-slate-800/80 overflow-hidden group ${
                         isOwnProfile ? 'cursor-pointer' : ''
                     }`}
                 >
@@ -421,12 +459,7 @@ export default function UserProfile() {
                             }`}
                         >
                             <Avatar
-                                src={
-                                    !isOwnProfile ||
-                                    JSON.parse(localStorage.getItem('userPrivacy') || '{}').showPhoto !== false
-                                        ? displayedAvatar
-                                        : ''
-                                }
+                                src={displayedAvatar}
                                 name={profile.fullName}
                                 fallback="S"
                                 sizeClass="w-20 h-20 text-2xl font-bold border-4 border-slate-50 dark:border-slate-950"
@@ -698,7 +731,7 @@ export default function UserProfile() {
                     </div>
                 )
             ) : isOwnProfile && activeSection === 'BOOKMARKS' ? (
-                bookmarkedPosts.length === 0 ? (
+                bookmarkedPosts.length === 0 && bookmarkedComments.length === 0 ? (
                     <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                         No bookmarks yet.
                     </div>
@@ -716,6 +749,34 @@ export default function UserProfile() {
                                 onCommentDeleted={fetchProfile}
                             />
                         ))}
+                        {bookmarkedComments.length > 0 && (
+                            <div className="space-y-2.5 pt-2">
+                                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 px-1">
+                                    Saved comments & replies
+                                </div>
+                                {bookmarkedComments.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() =>
+                                            navigate(`/posts/${item.postPublicId || item.postId}#comment-${item.id}`)
+                                        }
+                                        className="w-full text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition space-y-1"
+                                    >
+                                        <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                            <span className="font-medium text-slate-700 dark:text-slate-200">
+                                                {item.authorName}
+                                                {item.authorUsername ? ` @${item.authorUsername}` : ''}
+                                            </span>
+                                            <span>{item.isReply ? 'Reply' : 'Comment'}</span>
+                                        </div>
+                                        <p className="text-sm text-slate-800 dark:text-slate-200 line-clamp-3">
+                                            {item.content}
+                                        </p>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )
             ) : profile.myResources.length === 0 ? (

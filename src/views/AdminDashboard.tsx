@@ -8,6 +8,7 @@ import {
   MenuDotsBoldIcon,
 } from '@solar-icons/react';
 import ConfirmModal from '@/components/ConfirmModal';
+import AdminReportsSection from '@/components/AdminReportsSection';
 import { ContentCardMenu, type ContentCardMenuItem } from '@/components/ContentCard';
 import { useToast } from '@/context/ToastContext';
 import api from '@/lib/apiClient';
@@ -15,7 +16,7 @@ import { useNavigate } from '@/lib/navigation';
 import { clearFeedCache } from '@/utils/feedCache';
 import { formatRelativeTime } from '@/utils/formatTime';
 
-type SectionId = 'overview' | 'users' | 'roles' | 'content' | 'controls' | 'audit';
+type SectionId = 'overview' | 'users' | 'roles' | 'content' | 'reports' | 'controls' | 'audit';
 type ContentTab = 'posts' | 'announcements' | 'resources' | 'lost-found' | 'comments';
 
 interface OverviewStats {
@@ -503,6 +504,7 @@ export default function AdminDashboard() {
     { id: 'users', label: 'Users' },
     { id: 'roles', label: 'Roles', adminOnly: true },
     { id: 'content', label: 'Content' },
+    { id: 'reports', label: 'Reports' },
     { id: 'controls', label: 'Controls', adminOnly: true },
     { id: 'audit', label: 'Audit Log', adminOnly: true },
   ];
@@ -1011,6 +1013,8 @@ export default function AdminDashboard() {
               )}
             </div>
           )}
+
+          {section === 'reports' && <AdminReportsSection />}
 
           {section === 'controls' && isAdmin && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 p-5 flex items-center justify-between gap-4">

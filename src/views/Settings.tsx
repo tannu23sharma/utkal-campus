@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from '@/lib/navigation';
 import {
-  AltArrowDownLinearIcon,
   AltArrowLeftLinearIcon,
+  Logout2LinearIcon,
+  VolumeCrossLinearIcon,
+  VolumeLoudLinearIcon,
 } from '@solar-icons/react';
+import { isSoundEnabled, setSoundEnabled } from '@/lib/sounds';
 import { useSmartBack } from '../utils/useSmartBack';
 import type { Provider } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
@@ -11,6 +14,7 @@ import { isAuthProviderEnabled } from '@/lib/authConfig';
 import api from '@/lib/apiClient';
 import ThemeToggle from '../components/ThemeToggle';
 import { clearAuthSession } from '../utils/authSession';
+import { clearFeedCache } from '../utils/feedCache';
 import { useToast } from '../context/ToastContext';
 import { getApiErrorMessage } from '../utils/errorCatalog';
 
@@ -68,48 +72,6 @@ const OAUTH_PROVIDERS = [
   { id: 'microsoft', name: 'Microsoft', Logo: MicrosoftLogo },
 ];
 
-const VISIBILITY_OPTIONS = [
-  { value: 'ALL', label: 'Everyone' },
-  { value: 'DEPARTMENT', label: 'My Department' },
-  { value: 'PRIVATE', label: 'Only Me' },
-];
-
-const POST_VISIBILITY_OPTIONS = [
-  { value: 'GLOBAL', label: 'University' },
-  { value: 'DEPARTMENT', label: 'My Department' },
-];
-
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${
-        checked
-          ? 'bg-indigo-600 dark:bg-indigo-500'
-          : 'bg-slate-300 dark:bg-slate-700'
-      }`}
-    >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-          checked ? 'translate-x-6' : 'translate-x-1'
-        }`}
-      />
-    </button>
-  );
-}
-
 interface SecurityIdentity {
   provider?: string;
   email?: string;
@@ -125,9 +87,6 @@ export default function Settings() {
     : '/profile';
   const goBack = useSmartBack(profileTarget, { preferFallback: true });
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const postVisDropdownRef = useRef<HTMLDivElement | null>(null);
-  const [visibilityOpen, setVisibilityOpen] = useState(false);
-  const [postVisibilityOpen, setPostVisibilityOpen] = useState(false);
 
   const [security, setSecurity] = useState<{
     email: string;
@@ -194,62 +153,20 @@ export default function Settings() {
     setSearchParams({});
   }, [searchParams, setSearchParams]);
 
-  const [prefs, setPrefs] = useState<{ emailNotifs?: boolean }>(() =>
-    JSON.parse(localStorage.getItem('userPrefs') || '{"emailNotifs":true}')
-  );
-  const [privacy, setPrivacy] = useState<{
-    scope?: string;
-    showPhoto?: boolean;
-    defaultPostVisibility?: string;
-  }>(() =>
-    JSON.parse(
-      localStorage.getItem('userPrivacy') || '{"scope":"ALL","showPhoto":true}'
-    )
-  );
+  const [signingOut, setSigningOut] = useState(false);
+  const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
 
-  useEffect(() => {
-    if (!visibilityOpen && !postVisibilityOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (dropdownRef.current && !dropdownRef.current.contains(target)) {
-        setVisibilityOpen(false);
-      }
-      if (
-        postVisDropdownRef.current &&
-        !postVisDropdownRef.current.contains(target)
-      ) {
-        setPostVisibilityOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setVisibilityOpen(false);
-        setPostVisibilityOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [visibilityOpen, postVisibilityOpen]);
-
-  const updatePrefs = (next: Record<string, unknown>) => {
-    const updated = { ...prefs, ...next };
-    setPrefs(updated);
-    localStorage.setItem('userPrefs', JSON.stringify(updated));
-  };
-
-  const updatePrivacy = (next: Record<string, unknown>) => {
-    const updated = { ...privacy, ...next };
-    setPrivacy(updated);
-    localStorage.setItem('userPrivacy', JSON.stringify(updated));
-  };
-
-  const handleLogout = () => {
-    clearAuthSession();
-    navigate('/login', { replace: true });
+  const handleLogout = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      clearFeedCache();
+      await clearAuthSession();
+      navigate('/', { replace: true });
+    } catch {
+      toast.error("Couldn't sign out. Please try again.");
+      setSigningOut(false);
+    }
   };
 
   const handleLinkProvider = async (providerId: string) => {
@@ -306,10 +223,6 @@ export default function Settings() {
 
   const activeMethodCount = security.identities.length;
 
-  const currentVisibilityLabel =
-    VISIBILITY_OPTIONS.find((o) => o.value === privacy.scope)?.label ||
-    'Everyone';
-
   return (
     <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors overflow-x-hidden">
       <header className="sticky top-0 z-10 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur">
@@ -339,131 +252,39 @@ export default function Settings() {
               <ThemeToggle />
             </div>
           </div>
-          <div className="min-h-[44px] flex items-center justify-between gap-4 py-2">
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              Email notifications
-            </div>
-            <Switch
-              checked={Boolean(prefs.emailNotifs)}
-              onChange={(val) => updatePrefs({ emailNotifs: val })}
-              label="Email notifications"
-            />
-          </div>
-        </section>
-
-        <section className="py-4 space-y-1">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 pb-2">
-            Privacy
-          </h2>
-          <div className="min-h-[44px] flex items-center justify-between gap-4 py-2">
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              Profile visibility
-            </div>
-            <div ref={dropdownRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setVisibilityOpen((o) => !o)}
-                aria-haspopup="listbox"
-                aria-expanded={visibilityOpen}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-200/60 dark:text-slate-200 dark:hover:bg-slate-800/80 transition"
-              >
-                <span>{currentVisibilityLabel}</span>
-                <AltArrowDownLinearIcon className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-              {visibilityOpen && (
-                <div
-                  role="listbox"
-                  className="absolute right-0 top-0 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs origin-top-right menu-pop"
-                >
-                  {VISIBILITY_OPTIONS.map((opt) => {
-                    const active = privacy.scope === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onClick={() => {
-                          updatePrivacy({ scope: opt.value });
-                          setVisibilityOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-3 py-2 text-left transition ${
-                          active
-                            ? 'text-indigo-600 dark:text-indigo-400 font-semibold bg-indigo-50/60 dark:bg-indigo-950/40'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && <span aria-hidden="true">✓</span>}
-                      </button>
-                    );
-                  })}
-                </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={soundOn}
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              setSoundEnabled(next);
+            }}
+            className="w-full min-h-[44px] flex items-center justify-between gap-4 py-2 text-left select-none"
+          >
+            <div className="flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-slate-100">
+              {soundOn ? (
+                <VolumeLoudLinearIcon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              ) : (
+                <VolumeCrossLinearIcon className="w-4 h-4 text-slate-400 dark:text-slate-500" />
               )}
+              <span>Sound effects</span>
             </div>
-          </div>
-          <div className="min-h-[44px] flex items-center justify-between gap-4 py-2">
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              Default post visibility
-            </div>
-            <div ref={postVisDropdownRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setPostVisibilityOpen((o) => !o)}
-                aria-haspopup="listbox"
-                aria-expanded={postVisibilityOpen}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-200/60 dark:text-slate-200 dark:hover:bg-slate-800/80 transition"
-              >
-                <span>
-                  {POST_VISIBILITY_OPTIONS.find(
-                    (o) => o.value === (privacy.defaultPostVisibility || 'ALL')
-                  )?.label || 'University'}
-                </span>
-                <AltArrowDownLinearIcon className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-              {postVisibilityOpen && (
-                <div
-                  role="listbox"
-                  className="absolute right-0 top-0 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 text-xs origin-top-right menu-pop"
-                >
-                  {POST_VISIBILITY_OPTIONS.map((opt) => {
-                    const active =
-                      (privacy.defaultPostVisibility || 'ALL') === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onClick={() => {
-                          updatePrivacy({ defaultPostVisibility: opt.value });
-                          setPostVisibilityOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-3 py-2 text-left transition ${
-                          active
-                            ? 'text-indigo-600 dark:text-indigo-400 font-semibold bg-indigo-50/60 dark:bg-indigo-950/40'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && <span aria-hidden="true">✓</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="min-h-[44px] flex items-center justify-between gap-4 py-2">
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              Show profile photo
-            </div>
-            <Switch
-              checked={Boolean(privacy.showPhoto)}
-              onChange={(val) => updatePrivacy({ showPhoto: val })}
-              label="Show profile photo"
-            />
-          </div>
+            <span
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                soundOn
+                  ? 'bg-indigo-600 dark:bg-indigo-500'
+                  : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  soundOn ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
         </section>
 
         <section className="py-4 space-y-2">
@@ -539,10 +360,12 @@ export default function Settings() {
         <section className="py-4 space-y-3">
           <button
             type="button"
+            disabled={signingOut}
             onClick={handleLogout}
-            className="min-h-[44px] text-sm font-medium text-rose-600 dark:text-rose-400 hover:underline"
+            className="w-full min-h-[44px] px-4 rounded-xl bg-rose-50 dark:bg-rose-950/35 text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-100/80 dark:hover:bg-rose-950/55 disabled:opacity-60 flex items-center justify-center gap-2 select-none"
           >
-            Sign out
+            <Logout2LinearIcon className="w-4 h-4 shrink-0" />
+            <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
           </button>
           <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 pt-1">
             <button
