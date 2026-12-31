@@ -1,4 +1,5 @@
 import { useSmartBack } from '../utils/useSmartBack';
+import { clearFeedCache } from '../utils/feedCache';
 import {
     BoxMinimalisticBoldIcon,
     BoxMinimalisticLinearIcon,
@@ -32,6 +33,7 @@ import { getComposeOrigin } from '../utils/composeMorph';
 import { cropFileTo3x4, type CropTransform } from '../utils/cropImageTo3x4';
 import PostImageCropModal from '../components/PostImageCropModal';
 import CreateResource from './CreateResource';
+import { markdownToTiptap } from '../utils/markdownToTiptap';
 
 type CreateMode = 'post' | ComposerEmbedType | 'resource';
 
@@ -63,9 +65,11 @@ interface ThreadSegment {
 
 interface CreatePostProps {
     mode?: CreateMode;
+    editPostId?: number;
 }
 
-export default function CreatePost({ mode = 'post' }: CreatePostProps) {
+export default function CreatePost({ mode = 'post', editPostId }: CreatePostProps) {
+    const isEditing = Boolean(editPostId);
     const [activeMode, setActiveMode] = useState<CreateMode>(mode);
     const isAnnouncement = activeMode === 'announcement';
     const isLostFound = activeMode === 'lost-found';
@@ -164,6 +168,7 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             }),
         ],
         autofocus: true,
+        content: isEditing ? undefined : undefined,
         editorProps: {
             attributes: {
                 class: 'tiptap w-full bg-transparent border-0 p-0 pt-1 text-base leading-[1.5] text-slate-900 dark:text-slate-100 focus:outline-none',
@@ -175,6 +180,19 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             setEditorText(txt);
         },
     });
+    useEffect(() => {
+        if (!isEditing || !editor || !editPostId) return;
+        let active = true;
+        api.get(`/posts/${editPostId}`).then(({ data }) => {
+            if (!active) return;
+            setHeading(data.title || '');
+            const doc = markdownToTiptap(data.content || '');
+            editor.commands.setContent(doc, { emitUpdate: true });
+        });
+        return () => {
+            active = false;
+        };
+    }, [isEditing, editor, editPostId]);
 
     useEffect(() => {
         if (!editor) return;
@@ -397,7 +415,15 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                   : 'Post published.',
             errorFallback: "Couldn't publish post.",
             run: async (setStatus, setProgress) => {
-                if (threadPayload) {
+                if (isEditing && editPostId) {
+                    setStatus('publishing');
+                    setProgress(50);
+                    await api.patch(`/posts/${editPostId}`, {
+                        title: fullTitle,
+                        content: fullContent,
+                    });
+                    setProgress(100);
+                } else if (threadPayload) {
                     setStatus('publishing');
                     setProgress(50);
                     await api.post('/posts/thread', threadPayload);
@@ -434,8 +460,12 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                 }
             },
         });
-
-        navigate(targetRoute, { replace: true });
+        if (isEditing && editPostId) {
+            clearFeedCache();
+            window.location.href = `/posts/${editPostId}`;
+        } else {
+            navigate(targetRoute, { replace: true });
+        }
     };
 
     const [closing, setClosing] = useState(false);

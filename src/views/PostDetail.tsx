@@ -886,6 +886,14 @@ export default function PostDetail() {
                                                                 },
                                                             ]
                                                           : []),
+                                                    {
+                                                        id: 'edit',
+                                                        label: 'Edit',
+                                                        onSelect: () => {
+                                                            setMenuOpen(false);
+                                                            navigate(`/compose?editPostId=${post.id}`);
+                                                        },
+                                                    },
                                                       {
                                                           id: 'delete',
                                                           label: 'Delete',

@@ -255,6 +255,11 @@ export default function PostCard({
                                                         },
                                                     ]
                                                   : []),
+                                            {
+                                                id: 'edit',
+                                                label: 'Edit',
+                                                onSelect: () => navigate(`/compose?editPostId=${post.id}`),
+                                            },
                                               {
                                                   id: 'delete',
                                                   label: 'Delete',

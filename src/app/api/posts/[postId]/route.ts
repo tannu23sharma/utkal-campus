@@ -1,4 +1,6 @@
 import { sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { posts as postsTable } from '@/db/schema';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
 import { logAdminAction } from '@/lib/admin';
@@ -103,6 +105,45 @@ export async function DELETE(
     }
 
     return new NextResponse(null, { status: 204 });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+export async function PATCH(
+    req: NextRequest,
+    context: { params: Promise<{ postId: string }> }
+) {
+  try {
+    const currentUser = await getCurrentUser(req);
+    const { postId } = await context.params;
+    const post = await resolvePost(postId);
+    assertCanModerateContent(currentUser, Number(post.author_id));
+
+    const body = (await req.json()) as { title?: string; content?: string };
+    const title = (body.title ?? '').trim();
+    const content = (body.content ?? '').trim();
+    if (!content) {
+      throw new ApiError(400, 'VALIDATION_FAILED', 'Content is required.');
+    }
+    if (title.length > 255) {
+      throw new ApiError(400, 'VALIDATION_FAILED', 'Title is too long.');
+    }
+
+    await db
+        .update(postsTable)
+        .set({ title, content })
+        .where(eq(postsTable.id, post.id));
+
+    const updated = await resolvePost(postId);
+    const dto = (await toPostDtos([updated], currentUser))[0];
+    const signedUrls = (await resolveSignedUrls(dto.imageUrls)).filter(
+        (u): u is string => Boolean(u)
+    );
+    return NextResponse.json({
+      ...dto,
+      imageUrl: signedUrls[0] ?? null,
+      imageUrls: signedUrls,
+    });
   } catch (err) {
     return handleApiError(err);
   }
