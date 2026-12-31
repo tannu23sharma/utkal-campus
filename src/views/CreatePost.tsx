@@ -1,4 +1,5 @@
 import { useSmartBack } from '../utils/useSmartBack';
+import { clearFeedCache } from '../utils/feedCache';
 import {
     BoxMinimalisticBoldIcon,
     BoxMinimalisticLinearIcon,
@@ -32,6 +33,7 @@ import { getComposeOrigin } from '../utils/composeMorph';
 import { cropFileTo3x4, type CropTransform } from '../utils/cropImageTo3x4';
 import PostImageCropModal from '../components/PostImageCropModal';
 import CreateResource from './CreateResource';
+import { markdownToTiptap } from '../utils/markdownToTiptap';
 
 type CreateMode = 'post' | ComposerEmbedType | 'resource';
 
@@ -63,9 +65,13 @@ interface ThreadSegment {
 
 interface CreatePostProps {
     mode?: CreateMode;
+    editPostId?: number;
 }
 
-export default function CreatePost({ mode = 'post' }: CreatePostProps) {
+export default function CreatePost({ mode = 'post', editPostId }: CreatePostProps) {
+    const [existingImages, setExistingImages] = useState<{ ref: string; url: string }[]>([]);
+    const [originalImageRefs, setOriginalImageRefs] = useState<string[]>([]);
+    const isEditing = Boolean(editPostId);
     const [activeMode, setActiveMode] = useState<CreateMode>(mode);
     const isAnnouncement = activeMode === 'announcement';
     const isLostFound = activeMode === 'lost-found';
@@ -164,6 +170,7 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             }),
         ],
         autofocus: true,
+        content: isEditing ? undefined : undefined,
         editorProps: {
             attributes: {
                 class: 'tiptap w-full bg-transparent border-0 p-0 pt-1 text-base leading-[1.5] text-slate-900 dark:text-slate-100 focus:outline-none',
@@ -175,7 +182,24 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
             setEditorText(txt);
         },
     });
-
+    useEffect(() => {
+        if (!isEditing || !editor || !editPostId) return;
+        let active = true;
+        api.get(`/posts/${editPostId}`).then(({ data }) => {
+            if (!active) return;
+            setHeading(data.title || '');
+            const doc = markdownToTiptap(data.content || '');
+            editor.commands.setContent(doc, { emitUpdate: true });
+            if (data.announcementTag) setAnnouncementTag(data.announcementTag);
+            const refs: string[] = data.imageRefs || [];
+            const urls: string[] = data.imageUrls || [];
+            setExistingImages(refs.map((ref: string, i: number) => ({ ref, url: urls[i] })));
+            setOriginalImageRefs(refs);
+        });
+        return () => {
+            active = false;
+        };
+    }, [isEditing, editor, editPostId]);
     useEffect(() => {
         if (!editor) return;
         const placeholderExt = editor.extensionManager.extensions.find(
@@ -396,8 +420,46 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                   ? 'Notice published.'
                   : 'Post published.',
             errorFallback: "Couldn't publish post.",
+            onSuccess: () => {
+                if (isEditing && editPostId) {
+                    window.location.href = `/posts/${editPostId}`;
+                } else {
+                    navigate(targetRoute, { replace: true });
+                }
+            },
             run: async (setStatus, setProgress) => {
-                if (threadPayload) {
+                if (isEditing && editPostId) {
+                    setStatus(preparedPhotos.length > 0 ? 'uploading' : 'publishing');
+                    setProgress(2);
+                    const newUploadTokens: string[] = [];
+                    for (let i = 0; i < preparedPhotos.length; i += 1) {
+                        const file = preparedPhotos[i];
+                        const uploaded = await uploadFileDirectly({
+                            purpose: 'post-image',
+                            file,
+                            onProgress: (pct) => {
+                                const base = (i / preparedPhotos.length) * 70;
+                                const slice = (pct / 100) * (70 / preparedPhotos.length);
+                                setProgress(Math.round(base + slice));
+                            },
+                        });
+                        newUploadTokens.push(uploaded.uploadToken);
+                    }
+                    setStatus('publishing');
+                    setProgress(80);
+                    await api.patch(`/posts/${editPostId}`, {
+                        title: fullTitle,
+                        content: fullContent,
+                        category,
+                        announcementTag: isAnnouncement ? announcementTag : undefined,
+                        removeImageRefs: originalImageRefs.filter(
+                            (ref) => !existingImages.some((img) => img.ref === ref)
+                        ),
+                        uploadTokens: newUploadTokens,
+                    });
+                    setProgress(100);
+                }
+                else if (threadPayload) {
                     setStatus('publishing');
                     setProgress(50);
                     await api.post('/posts/thread', threadPayload);
@@ -434,8 +496,6 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                 }
             },
         });
-
-        navigate(targetRoute, { replace: true });
     };
 
     const [closing, setClosing] = useState(false);
@@ -703,7 +763,23 @@ export default function CreatePost({ mode = 'post' }: CreatePostProps) {
                                     />
                                 </div>
                             )}
-
+                            {existingImages.length > 0 && (
+                                <div className="-ml-16 pl-16 pr-4 flex gap-2 overflow-x-auto no-scrollbar py-1">
+                                    {existingImages.map((img) => (
+                                        <div key={img.ref} className="relative shrink-0 h-52 w-[68%] max-w-[220px] rounded-2xl overflow-hidden bg-slate-200 dark:bg-slate-800">
+                                            <img src={img.url} alt="Existing attachment" className="w-full h-full object-cover" />
+                                            <button
+                                                type="button"
+                                                onClick={() => setExistingImages((prev) => prev.filter((p) => p.ref !== img.ref))}
+                                                aria-label="Remove image"
+                                                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-900/75 text-white flex items-center justify-center text-xs hover:bg-slate-900"
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             {photos.length > 0 && (
                                 <div
                                     style={{ WebkitOverflowScrolling: 'touch' }}

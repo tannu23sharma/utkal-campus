@@ -886,6 +886,20 @@ export default function PostDetail() {
                                                                 },
                                                             ]
                                                           : []),
+                                                    {
+                                                        id: 'edit',
+                                                        label: 'Edit',
+                                                        onSelect: () => {
+                                                            setMenuOpen(false);
+                                                            const typeParam =
+                                                                post.category === 'ANNOUNCEMENT'
+                                                                    ? 'announcement'
+                                                                    : post.category === 'LOST_AND_FOUND'
+                                                                        ? 'lost-found'
+                                                                        : 'post';
+                                                            navigate(`/compose?editPostId=${post.id}&type=${typeParam}`);
+                                                        },
+                                                    },
                                                       {
                                                           id: 'delete',
                                                           label: 'Delete',

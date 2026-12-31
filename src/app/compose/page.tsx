@@ -10,12 +10,13 @@ const VALID_MODES = new Set<CreateMode>([
 ]);
 
 export default async function ComposePage({
-  searchParams,
-}: {
-  searchParams: Promise<{ type?: string }>;
+                                            searchParams,
+                                          }: {
+  searchParams: Promise<{ type?: string; editPostId?: string }>;
 }) {
-  const { type } = await searchParams;
+  const { type, editPostId } = await searchParams;
   const candidate = (type || '').trim().toLowerCase() as CreateMode;
   const mode: CreateMode = VALID_MODES.has(candidate) ? candidate : 'post';
-  return <CreatePostClient mode={mode} />;
+  const parsedEditId = editPostId ? Number(editPostId) : undefined;
+  return <CreatePostClient mode={mode} editPostId={parsedEditId} />;
 }

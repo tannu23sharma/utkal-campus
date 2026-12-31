@@ -32,12 +32,18 @@ export function ResourceDetailClient() {
   );
 }
 
-export function CreatePostClient({ mode }: { mode?: 'post' | 'announcement' | 'resource' | 'lost-found' }) {
-  return (
-    <ProtectedGate>
-      <CreatePost mode={mode} />
-    </ProtectedGate>
-  );
+export function CreatePostClient({
+                                     mode,
+                                     editPostId,
+                                 }: {
+    mode?: 'post' | 'announcement' | 'resource' | 'lost-found';
+    editPostId?: number;
+}) {
+    return (
+        <ProtectedGate>
+            <CreatePost mode={mode} editPostId={editPostId} />
+        </ProtectedGate>
+    );
 }
 
 export function SettingsClient() {

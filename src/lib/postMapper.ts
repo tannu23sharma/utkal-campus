@@ -57,6 +57,7 @@ export interface PostDto {
   lostFoundStatus: string | null;
   imageUrl: string | null;
   imageUrls: string[];
+  imageRefs: string[];
   likeCount: number;
   commentCount: number;
   likedByCurrentUser: boolean;
@@ -270,6 +271,7 @@ export async function toPostDtos(
       lostFoundStatus: post.lost_found_status,
       imageUrl: imgs[0] ?? null,
       imageUrls: imgs,
+      imageRefs: rawImagesPerPost[idx] ?? [],
       likeCount: likeCounts.get(id) ?? 0,
       commentCount: commentCounts.get(id) ?? 0,
       likedByCurrentUser: likedIds.has(id),
