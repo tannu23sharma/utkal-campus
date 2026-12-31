@@ -258,7 +258,15 @@ export default function PostCard({
                                             {
                                                 id: 'edit',
                                                 label: 'Edit',
-                                                onSelect: () => navigate(`/compose?editPostId=${post.id}`),
+                                                onSelect: () => {
+                                                    const typeParam =
+                                                        post.category === 'ANNOUNCEMENT'
+                                                            ? 'announcement'
+                                                            : post.category === 'LOST_AND_FOUND'
+                                                                ? 'lost-found'
+                                                                : 'post';
+                                                    navigate(`/compose?editPostId=${post.id}&type=${typeParam}`);
+                                                },
                                             },
                                               {
                                                   id: 'delete',

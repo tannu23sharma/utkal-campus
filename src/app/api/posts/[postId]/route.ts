@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { posts as postsTable } from '@/db/schema';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
@@ -12,9 +12,13 @@ import { resolvePost } from '@/lib/postService';
 import { assertCanModerateContent, assertCanViewPost } from '@/lib/rbac';
 import {
   deleteStorageRef,
-  extractMediaJsonRefs,
   resolveSignedUrls,
+    toStorageRef,
+    verifyUploadReceipt,
+  extractMediaJsonRefs
 } from '@/lib/storage';
+import { postImages } from '@/db/schema';
+import { inArray } from 'drizzle-orm';
 
 interface DeletePostCascadeResult {
   deleted?: boolean;
@@ -119,7 +123,14 @@ export async function PATCH(
     const post = await resolvePost(postId);
     assertCanModerateContent(currentUser, Number(post.author_id));
 
-    const body = (await req.json()) as { title?: string; content?: string };
+    const body = (await req.json()) as {
+      title?: string;
+      content?: string;
+      category?: string;
+      announcementTag?: string;
+      removeImageRefs?: string[];
+      uploadTokens?: string[];
+    };
     const title = (body.title ?? '').trim();
     const content = (body.content ?? '').trim();
     if (!content) {
@@ -129,10 +140,87 @@ export async function PATCH(
       throw new ApiError(400, 'VALIDATION_FAILED', 'Title is too long.');
     }
 
-    await db
-        .update(postsTable)
-        .set({ title, content })
-        .where(eq(postsTable.id, post.id));
+    const updateValues: {
+      title: string;
+      content: string;
+      category?: string;
+      announcementTag?: string | null;
+      lostFoundStatus?: string | null;
+    } = {
+      title,
+      content,
+    };
+    if (body.category) {
+      const nextCategory = body.category.toUpperCase();
+      if (
+          nextCategory !== 'QUESTION' &&
+          nextCategory !== 'ANNOUNCEMENT' &&
+          nextCategory !== 'LOST_AND_FOUND'
+      ) {
+        throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid category for this post.');
+      }
+      updateValues.category = nextCategory;
+      updateValues.announcementTag =
+          nextCategory === 'ANNOUNCEMENT' ? body.announcementTag || 'GENERAL' : null;
+      updateValues.lostFoundStatus =
+          nextCategory === 'LOST_AND_FOUND'
+              ? title.trim().toUpperCase().startsWith('[FOUND]')
+                  ? 'FOUND'
+                  : 'LOST'
+              : null;
+    } else if (post.category === 'ANNOUNCEMENT' && body.announcementTag) {
+      updateValues.announcementTag = body.announcementTag;
+    }
+    await db.update(postsTable).set(updateValues).where(eq(postsTable.id, post.id));
+
+    const removeRefs = Array.isArray(body.removeImageRefs)
+        ? body.removeImageRefs.filter((r): r is string => typeof r === 'string' && r.length > 0)
+        : [];
+    if (removeRefs.length > 0) {
+      await db
+          .delete(postImages)
+          .where(
+              and(eq(postImages.postId, post.id), inArray(postImages.storageRef, removeRefs))
+          );
+      for (const ref of removeRefs) {
+        await deleteStorageRef(ref);
+      }
+    }
+
+    const uploadTokens = Array.isArray(body.uploadTokens)
+        ? body.uploadTokens.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        : [];
+    if (uploadTokens.length > 0) {
+      const newRefs = uploadTokens.map((token) => {
+        const receipt = verifyUploadReceipt(token, currentUser.id, 'post-image');
+        return toStorageRef(receipt.bucket, receipt.path);
+      });
+      const existing = await db
+          .select({ sortOrder: postImages.sortOrder })
+          .from(postImages)
+          .where(eq(postImages.postId, post.id));
+      let nextOrder = existing.reduce((max, r) => Math.max(max, r.sortOrder), -1) + 1;
+      for (const ref of newRefs) {
+        await db.insert(postImages).values({
+          postId: post.id,
+          storageRef: ref,
+          sortOrder: nextOrder,
+        });
+        nextOrder += 1;
+      }
+    }
+
+    if (removeRefs.length > 0 || uploadTokens.length > 0) {
+      const remaining = await db
+          .select({ storageRef: postImages.storageRef })
+          .from(postImages)
+          .where(eq(postImages.postId, post.id))
+          .orderBy(postImages.sortOrder);
+      await db
+          .update(postsTable)
+          .set({ imageUrl: remaining[0]?.storageRef ?? null })
+          .where(eq(postsTable.id, post.id));
+    }
 
     const updated = await resolvePost(postId);
     const dto = (await toPostDtos([updated], currentUser))[0];

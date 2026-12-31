@@ -891,7 +891,13 @@ export default function PostDetail() {
                                                         label: 'Edit',
                                                         onSelect: () => {
                                                             setMenuOpen(false);
-                                                            navigate(`/compose?editPostId=${post.id}`);
+                                                            const typeParam =
+                                                                post.category === 'ANNOUNCEMENT'
+                                                                    ? 'announcement'
+                                                                    : post.category === 'LOST_AND_FOUND'
+                                                                        ? 'lost-found'
+                                                                        : 'post';
+                                                            navigate(`/compose?editPostId=${post.id}&type=${typeParam}`);
                                                         },
                                                     },
                                                       {
