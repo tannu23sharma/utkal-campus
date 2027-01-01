@@ -28,7 +28,7 @@ export default function ResourcesVault({
   searchQuery?: string;
 }) {
   const navigate = useNavigate();
-  const { courseSlug, yearSlug, subjectSlug } = useParams();
+  const { courseSlug, semesterSlug, yearSlug, subjectSlug } = useParams();
   const initialCached = getFeedCache<{ items?: ResourceItem[]; updatedAt: number }>('resources');
   const [resources, setResources] = useState<ResourceItem[]>(
     () => initialCached?.items || []
@@ -41,7 +41,11 @@ export default function ResourcesVault({
   resourcesRef.current = resources;
 
   const getCourseSlug = (r: ResourceItem) =>
-    r.courseSlug || slugify(r.courseShortName || r.courseName);
+      r.courseSlug || slugify(r.courseShortName || r.courseName);
+  const getSemesterSlug = (r: ResourceItem) =>
+      r.semester !== null && r.semester !== undefined
+          ? `semester-${r.semester}`
+          : 'unspecified-semester';
   const getYearSlug = (r: ResourceItem) =>
     r.yearSlug || slugify(r.academicYear, 'unspecified-year');
   const getSubjectSlug = (r: ResourceItem) =>
@@ -159,28 +163,60 @@ export default function ResourcesVault({
       courseSlug ? courses.find((c) => c.slug === courseSlug) || null : null,
     [courses, courseSlug]
   );
-
-  const academicYears = useMemo(() => {
+  const semesters = useMemo(() => {
     if (!courseSlug) return [];
     const map = new Map<
-      string,
-      { slug: string; label: string; count: number }
+        string,
+        { slug: string; label: string; count: number }
     >();
     resources
-      .filter((r) => getCourseSlug(r) === courseSlug)
-      .forEach((r) => {
-        const slug = getYearSlug(r);
-        const label = r.academicYear?.trim() || 'Unspecified Year';
-        if (!map.has(slug)) {
-          map.set(slug, { slug, label, count: 0 });
-        }
-        map.get(slug)!.count += 1;
-      });
+        .filter((r) => getCourseSlug(r) === courseSlug)
+        .forEach((r) => {
+          const slug = getSemesterSlug(r);
+          const label =
+              r.semester !== null && r.semester !== undefined
+                  ? `Semester ${r.semester}`
+                  : 'Unspecified Semester';
+          if (!map.has(slug)) {
+            map.set(slug, { slug, label, count: 0 });
+          }
+          map.get(slug)!.count += 1;
+        });
     return Array.from(map.values()).sort((a, b) =>
-      b.label.localeCompare(a.label)
+        a.label.localeCompare(b.label, undefined, { numeric: true })
     );
   }, [resources, courseSlug]);
 
+  const selectedSemesterObj = useMemo(
+      () =>
+          semesterSlug
+              ? semesters.find((s) => s.slug === semesterSlug) || null
+              : null,
+      [semesters, semesterSlug]
+  );
+  const academicYears = useMemo(() => {
+    if (!courseSlug || !semesterSlug) return [];
+    const map = new Map<
+        string,
+        { slug: string; label: string; count: number }
+    >();
+    resources
+        .filter(
+            (r) =>
+                getCourseSlug(r) === courseSlug && getSemesterSlug(r) === semesterSlug
+        )
+        .forEach((r) => {
+          const slug = getYearSlug(r);
+          const label = r.academicYear?.trim() || 'Unspecified Year';
+          if (!map.has(slug)) {
+            map.set(slug, { slug, label, count: 0 });
+          }
+          map.get(slug)!.count += 1;
+        });
+    return Array.from(map.values()).sort((a, b) =>
+        b.label.localeCompare(a.label)
+    );
+  }, [resources, courseSlug, semesterSlug]);
   const selectedYearObj = useMemo(
     () =>
       yearSlug
@@ -188,18 +224,20 @@ export default function ResourcesVault({
         : null,
     [academicYears, yearSlug]
   );
-
   const subjects = useMemo(() => {
-    if (!courseSlug || !yearSlug) return [];
+    if (!courseSlug || !semesterSlug || !yearSlug) return [];
     const map = new Map<
-      string,
-      { slug: string; label: string; count: number }
+        string,
+        { slug: string; label: string; count: number }
     >();
     resources
-      .filter(
-        (r) => getCourseSlug(r) === courseSlug && getYearSlug(r) === yearSlug
-      )
-      .forEach((r) => {
+        .filter(
+            (r) =>
+                getCourseSlug(r) === courseSlug &&
+                getSemesterSlug(r) === semesterSlug &&
+                getYearSlug(r) === yearSlug
+        )
+        .forEach((r) => {
         const slug = getSubjectSlug(r);
         const label = (r.subjectName || '').trim();
         if (!map.has(slug)) {
@@ -210,7 +248,7 @@ export default function ResourcesVault({
     return Array.from(map.values()).sort((a, b) =>
       a.label.localeCompare(b.label)
     );
-  }, [resources, courseSlug, yearSlug]);
+  }, [resources, courseSlug, semesterSlug, yearSlug]);
 
   const selectedSubjectObj = useMemo(
     () =>
@@ -220,11 +258,12 @@ export default function ResourcesVault({
 
   useEffect(() => {
     if (
-      !loading &&
-      courseSlug &&
-      !yearSlug &&
-      !subjectSlug &&
-      !selectedCourseObj
+        !loading &&
+        courseSlug &&
+        !semesterSlug &&
+        !yearSlug &&
+        !subjectSlug &&
+        !selectedCourseObj
     ) {
       let active = true;
       api
@@ -240,18 +279,17 @@ export default function ResourcesVault({
       };
     }
     return undefined;
-  }, [loading, courseSlug, yearSlug, subjectSlug, selectedCourseObj, navigate]);
-
+  }, [loading, courseSlug, semesterSlug, yearSlug, subjectSlug, selectedCourseObj, navigate]);
   const subjectResources = useMemo(() => {
-    if (!courseSlug || !yearSlug || !subjectSlug) return [];
+    if (!courseSlug || !semesterSlug || !yearSlug || !subjectSlug) return [];
     return resources.filter(
-      (r) =>
-        getCourseSlug(r) === courseSlug &&
-        getYearSlug(r) === yearSlug &&
-        getSubjectSlug(r) === subjectSlug
+        (r) =>
+            getCourseSlug(r) === courseSlug &&
+            getSemesterSlug(r) === semesterSlug &&
+            getYearSlug(r) === yearSlug &&
+            getSubjectSlug(r) === subjectSlug
     );
-  }, [resources, courseSlug, yearSlug, subjectSlug]);
-
+  }, [resources, courseSlug, semesterSlug, yearSlug, subjectSlug]);
   const groupedByType = useMemo(() => {
     return subjectResources.reduce<Record<string, ResourceItem[]>>(
       (acc, doc) => {
@@ -263,8 +301,8 @@ export default function ResourcesVault({
       {}
     );
   }, [subjectResources]);
-
   const selectedCourseLabel = selectedCourseObj?.label || courseSlug;
+  const selectedSemesterLabel = selectedSemesterObj?.label || semesterSlug;
   const selectedYearLabel = selectedYearObj?.label || yearSlug;
   const selectedSubjectLabel = selectedSubjectObj?.label || subjectSlug;
 
@@ -274,10 +312,11 @@ export default function ResourcesVault({
     } else if (level === 1) {
       navigate(resourceFolderPath({ courseSlug }));
     } else if (level === 2) {
-      navigate(resourceFolderPath({ courseSlug, yearSlug }));
+      navigate(resourceFolderPath({ courseSlug, semesterSlug }));
+    } else if (level === 3) {
+      navigate(resourceFolderPath({ courseSlug, semesterSlug, yearSlug }));
     }
   };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl bg-slate-100/80 dark:bg-slate-900/70 p-4 select-none">
@@ -324,26 +363,44 @@ export default function ResourcesVault({
             <>
               <span className="shrink-0">/</span>
               <button
-                type="button"
-                onClick={() => resetToLevel(1)}
-                title={selectedCourseLabel}
-                aria-label={selectedCourseLabel}
-                className={`min-w-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
-                  !yearSlug
-                    ? 'font-semibold text-slate-900 dark:text-slate-100'
-                    : ''
-                }`}
+                  type="button"
+                  onClick={() => resetToLevel(1)}
+                  title={selectedCourseLabel}
+                  aria-label={selectedCourseLabel}
+                  className={`min-w-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+                      !semesterSlug
+                          ? 'font-semibold text-slate-900 dark:text-slate-100'
+                          : ''
+                  }`}
               >
                 {truncateMiddle(selectedCourseLabel, 16)}
               </button>
             </>
+          )}
+          {semesterSlug && (
+              <>
+                <span className="shrink-0">/</span>
+                <button
+                    type="button"
+                    onClick={() => resetToLevel(2)}
+                    title={selectedSemesterLabel}
+                    aria-label={selectedSemesterLabel}
+                    className={`shrink-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
+                        !yearSlug
+                            ? 'font-semibold text-slate-900 dark:text-slate-100'
+                            : ''
+                    }`}
+                >
+                  {truncateMiddle(selectedSemesterLabel, 14)}
+                </button>
+              </>
           )}
           {yearSlug && (
             <>
               <span className="shrink-0">/</span>
               <button
                 type="button"
-                onClick={() => resetToLevel(2)}
+                onClick={() => resetToLevel(3)}
                 title={selectedYearLabel}
                 aria-label={selectedYearLabel}
                 className={`shrink-0 whitespace-nowrap hover:text-indigo-600 dark:hover:text-indigo-400 transition ${
@@ -400,22 +457,53 @@ export default function ResourcesVault({
             </button>
           ))}
         </div>
+      ) : !semesterSlug ? (
+          semesters.length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
+                  No academic resources found for this course.
+              </p>
+          ) : (
+              <div className="space-y-1">
+                  {semesters.map((sem) => (
+                      <button
+                          key={sem.slug}
+                          type="button"
+                          onClick={() =>
+                              navigate(
+                                  resourceFolderPath({ courseSlug, semesterSlug: sem.slug })
+                              )
+                          }
+                          className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
+                      >
+                          <div className="flex items-center gap-3 min-w-0">
+                              <FolderLinearIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {sem.label}
+                  </span>
+                          </div>
+                          <span className="text-xs text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0">
+                  ›
+                </span>
+                      </button>
+                  ))}
+              </div>
+          )
       ) : !yearSlug ? (
-        academicYears.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
-            No academic resources found for this course.
-          </p>
-        ) : (
-          <div className="space-y-1">
-            {academicYears.map((yr) => (
-              <button
-                key={yr.slug}
-                type="button"
-                onClick={() =>
-                  navigate(
-                    resourceFolderPath({ courseSlug, yearSlug: yr.slug })
-                  )
-                }
+          academicYears.length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
+                  No academic resources found for this semester.
+              </p>
+          ) : (
+              <div className="space-y-1">
+                  {academicYears.map((yr) => (
+                      <button
+                          key={yr.slug}
+                          type="button"
+                          onClick={() =>
+                              navigate(
+                                  resourceFolderPath({ courseSlug, semesterSlug, yearSlug: yr.slug })
+                              )
+                          }
                 className="w-full flex items-center justify-between py-3.5 px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 transition text-left group"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -446,6 +534,7 @@ export default function ResourcesVault({
                   navigate(
                     resourceFolderPath({
                       courseSlug,
+                        semesterSlug,
                       yearSlug,
                       subjectSlug: subj.slug,
                     })

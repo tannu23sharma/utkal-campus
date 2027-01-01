@@ -16,60 +16,64 @@ export function profilePath(
   if (fallbackId) return `/profile/${fallbackId}`;
   return '/';
 }
-
 export function resourceFolderPath({
-  courseSlug,
-  yearSlug,
-  subjectSlug,
-}: {
+                                     courseSlug,
+                                     semesterSlug,
+                                     yearSlug,
+                                     subjectSlug,
+                                   }: {
   courseSlug?: string;
+  semesterSlug?: string;
   yearSlug?: string;
   subjectSlug?: string;
 } = {}): string {
   if (!courseSlug) return '/resources';
-  if (!yearSlug) return `/resources/${encodeURIComponent(courseSlug)}`;
+  if (!semesterSlug) return `/resources/${encodeURIComponent(courseSlug)}`;
+  if (!yearSlug)
+    return `/resources/${encodeURIComponent(courseSlug)}/${encodeURIComponent(semesterSlug)}`;
   if (!subjectSlug)
-    return `/resources/${encodeURIComponent(courseSlug)}/${encodeURIComponent(yearSlug)}`;
-  return `/resources/${encodeURIComponent(courseSlug)}/${encodeURIComponent(yearSlug)}/${encodeURIComponent(subjectSlug)}`;
+    return `/resources/${encodeURIComponent(courseSlug)}/${encodeURIComponent(semesterSlug)}/${encodeURIComponent(yearSlug)}`;
+  return `/resources/${encodeURIComponent(courseSlug)}/${encodeURIComponent(semesterSlug)}/${encodeURIComponent(yearSlug)}/${encodeURIComponent(subjectSlug)}`;
 }
-
 export interface ResourcePathInput {
   id: string | number;
   publicId?: string | null;
   courseSlug?: string | null;
   courseShortName?: string | null;
   courseName?: string | null;
+  semester?: number | null;
   yearSlug?: string | null;
   academicYear?: string | null;
   subjectSlug?: string | null;
   subjectName?: string | null;
 }
-
 export interface PostPathInput {
   id: string | number;
   publicId?: string | null;
   category?: string | null;
 }
-
 export function resourcePath(resourceOrId: ResourcePathInput | string | number): string {
   if (resourceOrId && typeof resourceOrId === 'object') {
     const publicId = resourceOrId.publicId || resourceOrId.id;
     const cSlug =
-      resourceOrId.courseSlug ||
-      slugify(resourceOrId.courseShortName || resourceOrId.courseName);
+        resourceOrId.courseSlug ||
+        slugify(resourceOrId.courseShortName || resourceOrId.courseName);
+    const semSlug =
+        resourceOrId.semester !== null && resourceOrId.semester !== undefined
+            ? `semester-${resourceOrId.semester}`
+            : 'unspecified-semester';
     const ySlug =
-      resourceOrId.yearSlug ||
-      slugify(resourceOrId.academicYear, 'unspecified-year');
+        resourceOrId.yearSlug ||
+        slugify(resourceOrId.academicYear, 'unspecified-year');
     const sSlug =
-      resourceOrId.subjectSlug || slugify(resourceOrId.subjectName);
+        resourceOrId.subjectSlug || slugify(resourceOrId.subjectName);
     if (!cSlug || !sSlug) {
       return `/resources/${encodeURIComponent(String(publicId))}`;
     }
-    return `/resources/${encodeURIComponent(cSlug)}/${encodeURIComponent(ySlug)}/${encodeURIComponent(sSlug)}/${encodeURIComponent(String(publicId))}`;
+    return `/resources/${encodeURIComponent(cSlug)}/${encodeURIComponent(semSlug)}/${encodeURIComponent(ySlug)}/${encodeURIComponent(sSlug)}/${encodeURIComponent(String(publicId))}`;
   }
   return `/resources/${encodeURIComponent(String(resourceOrId))}`;
 }
-
 export function postPath(postOrId: PostPathInput | string | number): string {
   if (postOrId && typeof postOrId === 'object') {
     const key = postOrId.publicId || postOrId.id;
