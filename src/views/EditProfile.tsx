@@ -5,7 +5,7 @@ import api from '@/lib/apiClient';
 import { useSmartBack } from '../utils/useSmartBack';
 import { useToast } from '../context/ToastContext';
 import CourseSelect from '../components/CourseSelect';
-import YearDialer from '../components/YearDialer';
+import YearSelect from '../components/YearSelect';
 import ConfirmModal from '../components/ConfirmModal';
 import { getApiErrorMessage } from '../utils/errorCatalog';
 
@@ -260,19 +260,19 @@ export default function EditProfile() {
             />
 
             <div className="pt-2 grid grid-cols-2 gap-6">
-              <YearDialer
-                label="From"
-                minYear={MIN_YEAR}
-                maxYear={CURRENT_YEAR}
-                value={startingYear}
-                onChange={setStartingYear}
+              <YearSelect
+                  label="From"
+                  minYear={MIN_YEAR}
+                  maxYear={CURRENT_YEAR}
+                  value={startingYear}
+                  onChange={setStartingYear}
               />
-              <YearDialer
-                label="To"
-                minYear={MIN_YEAR}
-                maxYear={MAX_PASSING_YEAR}
-                value={passingOutYear}
-                onChange={setPassingOutYear}
+              <YearSelect
+                  label="To"
+                  minYear={MIN_YEAR}
+                  maxYear={MAX_PASSING_YEAR}
+                  value={passingOutYear}
+                  onChange={setPassingOutYear}
               />
             </div>
           </div>
