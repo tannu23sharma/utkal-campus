@@ -9,7 +9,7 @@ import {
 import api from '@/lib/apiClient';
 import { uploadFileDirectly } from '@/lib/directUpload';
 import CourseSelect from '../components/CourseSelect';
-import YearDialer from '../components/YearDialer';
+import YearSelect from '../components/YearSelect';
 import { FloatingInput } from '../components/FloatingField';
 import { useSmartBack } from '../utils/useSmartBack';
 import { usePublishQueue } from '../context/PublishQueueContext';
@@ -318,19 +318,19 @@ export default function CreateResource({
 
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <YearDialer
-                label="Semester"
-                minYear={1}
-                maxYear={10}
-                value={semester}
-                onChange={setSemester}
+              <YearSelect
+                  label="Semester"
+                  minYear={1}
+                  maxYear={10}
+                  value={semester}
+                  onChange={setSemester}
               />
-              <YearDialer
-                label="Year"
-                minYear={new Date().getFullYear() - 5}
-                maxYear={new Date().getFullYear()}
-                value={academicYear}
-                onChange={setAcademicYear}
+              <YearSelect
+                  label="Year"
+                  minYear={new Date().getFullYear() - 5}
+                  maxYear={new Date().getFullYear()}
+                  value={academicYear}
+                  onChange={setAcademicYear}
               />
             </div>
           </div>
